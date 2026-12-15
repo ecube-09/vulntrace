@@ -36,3 +36,11 @@
 .comparison-drawer pre { overflow:auto; padding:.8rem; background:var(--bg); border-left:2px solid var(--accent); line-height:1.6 }
 @media (max-width:760px) { .comparison-controls { grid-template-columns:minmax(0,1fr) } .comparison .comparison-row { flex-wrap:wrap } }
 .comparison-symbols button{flex-direction:column;align-items:flex-start}
+.source-diff{max-height:32rem;overflow:auto;background:var(--bg);padding:12px;white-space:pre;font:12px/1.6 var(--mono)}
+.source-diff .added{color:#8cdda1}.source-diff .removed{color:#ffa6a1}
+.note-form{display:grid;align-items:end;grid-template-columns:minmax(120px,.4fr) minmax(160px,1fr) auto;gap:8px;margin-block:12px}
+@media(max-width:700px){.note-form{grid-template-columns:1fr}}
+@media(max-width:760px){
+  .comparison summary{min-height:44px;align-content:center}
+  .comparison .source-diff{white-space:pre-wrap;overflow-wrap:anywhere}
+}

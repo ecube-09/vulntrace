@@ -1,7 +1,7 @@
 // Mutations are explicit form submissions; the server remains the source of record.
 document.addEventListener("submit", async (event) => {
   const form = event.target;
-  if (!form.matches("#upload,[data-action],[data-assess],[data-json],[data-review]")) return;
+  if (!form.matches("#upload,[data-git-import],[data-action],[data-assess],[data-json],[data-review]")) return;
   event.preventDefault();
   const button = form.querySelector("button");
   const output = form.querySelector("output");
@@ -10,7 +10,11 @@ document.addEventListener("submit", async (event) => {
   try {
     let url = form.dataset.action;
     const options = {method: "POST"};
-    if (form.id === "upload") {
+    if (form.hasAttribute("data-git-import")) {
+      url = "/api/workspace/import-git";
+      options.headers = {"Content-Type":"application/json"};
+      options.body = JSON.stringify(Object.fromEntries(new FormData(form)));
+    } else if (form.id === "upload") {
       const file = form.querySelector("[type=file]").files[0];
       if (!file || file.size > 16 * 1024 * 1024) throw new Error("Choose a ZIP of 16 MiB or less.");
       url = `/api/archives/${encodeURIComponent(form.elements.collection.value)}`;
@@ -45,7 +49,7 @@ document.addEventListener("submit", async (event) => {
     const response = await fetch(url, options);
     const data = await response.json();
     if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Request rejected. Check the inputs.");
-    if (form.id === "upload") location.assign(`/inspect/${data.snapshot_id}`);
+    if (form.id === "upload" || form.hasAttribute("data-git-import")) location.assign(`/inspect/${data.snapshot_id}`);
     else if (form.dataset.next) location.assign(form.dataset.next + data.id);
     else {
       location.hash = form.dataset.assess ? "evidence" : "graph";

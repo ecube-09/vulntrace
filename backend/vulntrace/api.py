@@ -2,6 +2,7 @@
 from collections.abc import Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+import os
 from typing import Annotated
 from uuid import UUID
 
@@ -13,8 +14,10 @@ from sqlalchemy.exc import OperationalError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.concurrency import run_in_threadpool
 
-from . import archive, evidence, graph, impact, inspector, investigation, workspace
-from .store import database
+from . import annotations, archive, evidence, graph, impact, inspector, investigation, revision_diff, structure, workspace
+from .store import database, import_commit
+from .repository import IndexErrorDetail, commit_summary
+from .web_verification import router as runner_router
 
 
 def connection(request: Request) -> Iterator[Connection]:
@@ -53,6 +56,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                 app.state.db.dispose()
 
     app = FastAPI(title="VulnTrace · reviewed assurance graph", lifespan=lifespan)
+    app.include_router(runner_router)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     app.mount("/static", StaticFiles(directory=Path(__file__).with_name("static")), name="static")
 
@@ -94,6 +98,19 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     def files(c: DB, sid: graph.ID):
         graph.snapshot(c, sid)
         return graph.rows(c, "SELECT path,sha256 FROM source_files WHERE snapshot_id=:s ORDER BY path", s=sid)
+
+    @app.get("/api/snapshots/{sid}/commit")
+    def metadata(sid:graph.ID,c:DB):
+        row = graph.one(c,"""SELECT git_commit,git_tree,path FROM snapshots s JOIN repositories r
+            ON r.id=s.repository_id WHERE s.id=:s""",s=sid)
+        try:
+            return commit_summary(Path(row["path"]),row["git_commit"],row["git_tree"])
+        except (IndexErrorDetail,OSError) as exc:
+            raise graph.Conflict("Commit metadata unavailable locally; the stored snapshot remains readable") from exc
+
+    @app.get("/api/snapshots/{sid}/structure")
+    def architecture(sid: graph.ID, c: DB):
+        return structure.read(c, sid)
 
     @app.get("/inspect/{sid}", response_class=HTMLResponse)
     def inspect(sid: graph.ID, c: DB, q: str = "", page: graph.ID = 1):
@@ -153,6 +170,41 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     def report(report_id: graph.ID, c: DB):
         return graph.one(c, "SELECT * FROM impact_reports WHERE id=:id", id=report_id)
 
+    @app.get("/api/impact/{report_id}/diff")
+    def diff(report_id: graph.ID, path: str, c: DB):
+        return revision_diff.read(c, report_id, path)
+
+    @app.get("/api/impact/{report_id}/structure")
+    def architecture_changes(report_id: graph.ID,c: DB, change: str="",relation: str="",
+                             q: Annotated[str,Query(max_length=160)]="",page: graph.ID=1):
+        return structure.compare(c,report_id,change,relation,q,page)
+
+    @app.get("/api/impact/{report_id}/notes")
+    def notes(report_id: graph.ID, c: DB):
+        return annotations.notes(c, report_id)
+
+    @app.get("/api/impact/{report_id}/export")
+    def export_investigation(report_id: graph.ID, c: DB):
+        comparison = graph.one(c, "SELECT * FROM impact_reports WHERE id=:i", i=report_id)
+        revisions = {}
+        for side in ("base","target"):
+            sid = comparison[f"{side}_id"]
+            revisions[side] = {
+                "snapshot_id":sid, "commit":comparison["report"][f"{side}_commit"],
+                "observations":graph.rows(c, """SELECT id,invariant_id,version,test_id,executed_at,
+                    outcome,environment_digest,report_digest FROM evidence WHERE snapshot_id=:s ORDER BY id""",s=sid),
+                "static_scans":graph.rows(c,"SELECT id,digest,created_at FROM scans WHERE snapshot_id=:s ORDER BY id",s=sid),
+            }
+        return {"schema_version":1,"exported_at":graph.one(c,"SELECT now() AS at")["at"],
+                "comparison":comparison,"reviewer_notes":annotations.notes(c,report_id),"revisions":revisions,
+                "published_reports":graph.rows(c, """SELECT r.id,r.digest,r.created_at FROM assurance_reports r
+                    JOIN assessments a ON a.id=r.assessment_id WHERE a.base_id=:b AND a.target_id=:t ORDER BY r.id""",
+                    b=comparison["base_id"],t=comparison["target_id"])}
+
+    @app.post("/api/impact/{report_id}/notes", status_code=201)
+    def add_note(report_id: graph.ID, data: annotations.Note, c: DB):
+        return annotations.add(c, report_id, data)
+
     @app.post("/api/snapshots/{sid}/evidence")
     def import_result(sid: graph.ID, data: evidence.ImportedRun, c: WriteDB):
         return evidence.ingest(c, sid, data)
@@ -195,8 +247,8 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         return graph.one(c, "SELECT * FROM verification_runs WHERE id=:id", id=run_id)
 
     @app.get("/api/snapshots/{sid}/source")
-    def source(sid: graph.ID, path: str, line: graph.ID, c: DB):
-        return investigation.source(c, sid, path, line)
+    def source(sid: graph.ID, path: str, line: graph.ID, c: DB, context: Annotated[int,Query(ge=0,le=25)]=2):
+        return investigation.source(c, sid, path, line, context)
 
     @app.get("/inspect/{sid}/source", response_class=HTMLResponse)
     def source_view(sid: graph.ID, path: str, line: graph.ID, c: DB):
@@ -220,7 +272,25 @@ def create_app(engine: Engine | None = None) -> FastAPI:
 
     @app.get("/intake", response_class=HTMLResponse)
     def intake():
-        return inspector.render("intake", title="Import a snapshot")
+        return inspector.render("intake", title="Import a snapshot", local_git=bool(os.getenv("VULNTRACE_GIT_ROOT")))
+
+    @app.post("/api/workspace/import-git",status_code=201)
+    def local_import(data:dict[str,str],request:Request):
+        allowed = os.getenv("VULNTRACE_GIT_ROOT")
+        if not allowed or request.headers.get("origin")!=str(request.base_url).rstrip("/"):
+            raise HTTPException(403,"Local Git intake requires a configured root and same-origin request")
+        relative = Path(data.get("path",""))
+        if set(data)!={"path","commit"} or relative.is_absolute() or ".." in relative.parts:
+            raise HTTPException(422,"Provide a relative repository path and a full lowercase commit ID")
+        try:
+            root = Path(allowed).expanduser().resolve(strict=True)
+            repo = (root/relative).resolve(strict=True)
+            if not repo.is_relative_to(root):
+                raise HTTPException(403,"Repository is outside the configured Git root")
+            sid = import_commit(request.app.state.db,repo,data["commit"])
+        except (IndexErrorDetail,OSError,RuntimeError) as exc:
+            raise HTTPException(422,"Repository or commit unavailable, or index limits exceeded") from exc
+        return {"snapshot_id":sid}
 
     @app.post("/api/archives/{collection}", status_code=201)
     async def zip_upload(collection: str, request: Request):

@@ -8,5 +8,9 @@
 <p class="meta">16 MiB compressed · 4,000 entries · regular files only</p>
 <button class="btn btn--primary">Import snapshot ↗</button><output aria-live="polite"></output></form></section>
 <section class="panel"><h2>Local Git commit</h2><p>From the project root, point the CLI at a worktree and its full commit ID.</p>
-<pre>uv run vulntrace import "$REPOSITORY" "$COMMIT"</pre></section>
+<pre>uv run vulntrace import "$REPOSITORY" "$COMMIT"</pre>
+{% if local_git %}<form class="formpanel" data-git-import>
+<label for="local-path">Repository path under the configured Git root</label><input name="path" id="local-path" required placeholder="service">
+<label for="commit">Full commit ID</label><input name="commit" id="commit" pattern="([0-9a-f]{40}|[0-9a-f]{64})" required>
+<button class="btn">Index Git snapshot</button><output aria-live="polite"></output></form>{% endif %}</section>
 {% endblock %}

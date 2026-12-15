@@ -52,10 +52,11 @@ def selection(target: impact.Inventory, affected: list[dict], base: impact.Inven
 
 
 def verify(db: Engine, target_id: int, base_id: int | None = None, *,
-           image: str = sandbox.IMAGE, timeout: int = 30) -> dict:
+           image: str = sandbox.IMAGE, timeout: int = 30, expected_impact: int | None = None,
+           run_id: str | None = None) -> dict:
     if not 1 <= timeout <= 120:
         raise ValueError("Per-check timeout must be between 1 and 120 seconds")
-    run_id = str(uuid4())
+    run_id = run_id or str(uuid4())
     store = db.execution_options(isolation_level="REPEATABLE READ")
     with store.begin() as c:
         target = impact.inventory(c, target_id)
@@ -70,6 +71,8 @@ def verify(db: Engine, target_id: int, base_id: int | None = None, *,
             comparison = impact.compare(base, target)
             saved = impact.publish(c, "impact_reports", base_id, target_id, comparison)
             impact_id = saved["id"]
+            if expected_impact is not None and impact_id != expected_impact:
+                raise graph.Conflict("Reviewed inputs changed. Create a new comparison before running verification.")
             affected = comparison["affected"]
         checks, blocked = selection(target, affected, base)
 

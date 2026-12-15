@@ -7,6 +7,7 @@ import socket
 import subprocess
 import sys
 import time
+from uuid import uuid4
 from urllib.request import urlopen
 from urllib.parse import urlsplit
 from zipfile import ZipFile, ZipInfo
@@ -117,7 +118,7 @@ def test_archive_to_cited_report(pg, tmp_path, monkeypatch):
         return capture(pg, tmp_path, monkeypatch, [("controls.py", body), ("test_ops.py", tests)])["snapshot_id"]
     base = snapshot(code)
     target = snapshot(code.replace("a == b", "True") + "def balance(): return absent\n")
-    with TestClient(create_app(pg), base_url="http://localhost") as c:
+    with TestClient(create_app(pg), base_url="http://localhost", client=("127.0.0.1",50000)) as c:
         def post(path, **body):
             r = c.post("/api/"+path, json=body)
             assert r.is_success, r.text
@@ -137,9 +138,30 @@ def test_archive_to_cited_report(pg, tmp_path, monkeypatch):
         baseline = verify(pg, base)
         assert [v["outcome"] for v in baseline["report"]["checks"]] == ["passed","passed"]
         comparison = post(f"snapshots/{base}/impact/{target}")
+        record = f"/api/impact/{comparison['id']}"
+        diff = c.get(record+"/diff",params={"path":"controls.py"}).json()
+        assert diff["origins"][0]["sid"] == base and "-def owner(a,b): return a == b" in diff["lines"]
+        assert c.get(record+"/diff",params={"path":"../outside.py"}).status_code == 404
+        note = {"request_id":str(uuid4()),"actor":"Reviewer","body":"Check ownership on target"}
+        saved_note = c.post(record+"/notes",json=note).json()
+        assert saved_note["body"] == note["body"]
+        assert c.post(record+"/notes",json=note).json()==saved_note
+        assert c.post(record+"/notes",json={**note,"body":"different"}).status_code==409
+        assert len(c.get(record+"/notes").json())==1
+        assert c.get("/api/workspace/history?kind=note").json()[0]["sid"]==target
         if os.getenv("VULNTRACE_TEST_BROWSER"):
             check_comparison_browser(c, comparison, target_has_run=False)
-        result = verify(pg, target, base)
+        launch_url = f"/api/snapshots/{target}/verify"
+        payload = {"request_id":str(uuid4()),"impact_id":comparison["id"]}
+        monkeypatch.delenv("VULNTRACE_WEB_VERIFY",raising=False)
+        assert c.post(launch_url,json=payload).status_code==403
+        monkeypatch.setenv("VULNTRACE_WEB_VERIFY","1")
+        assert c.post(launch_url,json=payload,headers={"Origin":"https://example.com"}).status_code==403
+        headers={"Origin":"http://localhost"}
+        launched = c.post(launch_url,json=payload,headers=headers)
+        assert launched.is_success, launched.text
+        assert c.post(launch_url,json=payload,headers=headers).json()==launched.json()
+        result = c.get(f"/api/verification-runs/{payload['request_id']}").json()
         check, = result["report"]["checks"]
         assert (check["node"], check["outcome"]) == ("test_ops.py::test_owner", "failed")
         env = result["report"]["environment_digest"]
@@ -155,6 +177,11 @@ def test_archive_to_cited_report(pg, tmp_path, monkeypatch):
         assert {v["key"]: v["checks"][0]["basis"] for v in r["invariants"]} == {
             "owner": "target_run", "active": "baseline_run"}
         assert r["archive_inputs"] and r["static_scans"][0]["findings"] == 1
+        exported = c.get(record+"/export").json()
+        assert exported["comparison"]["digest"]==comparison["digest"] and exported["reviewer_notes"]==[saved_note]
+        assert [e["outcome"] for e in exported["revisions"]["target"]["observations"]]==["failed"]
+        assert len(exported["revisions"]["base"]["observations"])==2
+        assert c.get(record+"/structure",params={"change":"retained","relation":"imports"}).json()["total"]==1
         for v in [*r["static_scans"], *r["test_evidence"], *r["related_runs_at_publication"]]:
             assert c.get(v["citation"]).status_code == 200
         assert c.get(r["related_runs_at_publication"][0]["impact_citation"]).status_code == 200
@@ -176,7 +203,10 @@ def check_comparison_browser(client, comparison, target_has_run):
 
     def serve(route):
         parts = urlsplit(route.request.url)
-        response = client.get(parts.path + ("?" + parts.query if parts.query else ""))
+        response = client.request(route.request.method, parts.path + ("?" + parts.query if parts.query else ""),
+                                  content=route.request.post_data,
+                                  headers={k:v for k,v in route.request.headers.items()
+                                           if k in ("content-type", "origin")})
         route.fulfill(status=response.status_code, body=response.content,
                       content_type=response.headers.get("content-type", "text/plain"))
 
@@ -185,6 +215,19 @@ def check_comparison_browser(client, comparison, target_has_run):
         page = browser.new_page(viewport={"width":1440, "height":900})
         page.route("http://localhost/**", serve)
         page.goto(f"http://localhost/comparisons?impact={comparison['id']}")
+        page.get_by_label("Changed file",exact=True).select_option("controls.py")
+        expect(page.locator(".source-diff")).to_contain_text("-def owner(a,b): return a == b")
+        expect(page.locator("#notes")).to_contain_text("Check ownership on target")
+        if target_has_run:
+            form = page.locator(".note-form")
+            form.get_by_label("Reviewer").fill("Verifier")
+            form.get_by_label("Note", exact=True).fill("Target result inspected.")
+            form.get_by_role("button", name="Save note").press("Enter")
+            expect(page.locator("#notes article").first).to_contain_text("Target result inspected.")
+        page.get_by_text("Structural relationship changes",exact=True).click()
+        page.get_by_label("Reference state").select_option("retained")
+        expect(page.get_by_text("No matching references.",exact=True)).to_have_count(0)
+        expect(page.locator("details").filter(has=page.get_by_label("Reference state")).get_by_role("cell",name="retained",exact=True).first).to_be_visible()
         row = page.locator(".comparison-impact tbody tr").filter(has_text="owner")
         expect(row.locator("td").first).to_contain_text("passed")
         target = row.locator("td").last

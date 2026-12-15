@@ -2,6 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { type Snapshot, request, useRecord } from '../shared'
 import {type Change, type Revision, graph, initialSelection, revisionKey, selectedRevisions, witnesses} from './selection'
 import './comparison.css'
+import {FileDiff,InvestigationNotes} from './RecordTools'
+import VerifyAction from '../assurance/VerifyAction'
+import ArchitectureChanges from '../graph/ArchitectureChanges'
+import CommitDetails from '../repositories/CommitDetails'
 
 type Saved = { id: number; base_id: number; target_id: number; digest: string; created_at: string; report: {
   base_commit: string; target_commit: string; algorithm: string; changes: Change[]; affected: Revision[];
@@ -75,7 +79,7 @@ function Pager({page, count, size, change}: {page:number; count:number; size:num
     <span>{page+1} / {Math.ceil(count/size)}</span><button disabled={(page+1)*size >= count} onClick={() => change(page+1)}>Next</button></div>
 }
 
-function FileTree({saved, selected, select}: {saved:Saved; selected:Change|null; select:(c:Change|null)=>void}) {
+function FileTree({saved, selected, select, showFile}: {saved:Saved; selected:Change|null; select:(c:Change|null)=>void;showFile:(path:string)=>void}) {
   const [filter, setFilter] = useState('')
   const [expanded, setExpanded] = useState(selected?.path ?? '')
   const files = useMemo(() => {
@@ -92,10 +96,11 @@ function FileTree({saved, selected, select}: {saved:Saved; selected:Change|null;
   const [page, setPage] = useState(() => Math.floor(Math.max(0,files.findIndex(([path]) => path === selected?.path))/12))
   const [symbolPage, setSymbolPage] = useState(() => Math.floor(Math.max(0,files.find(([path]) => path === selected?.path)?.[1].findIndex(c => c === selected) ?? 0)/12))
   return <section className="panel comparison-tree"><h2>Changed files <small>{saved.report.changed_files.length}</small></h2>
-    <input aria-label="Filter files and symbols" type="search" placeholder="Filter files or symbols" value={filter} onChange={e => {setFilter(e.target.value);setPage(0);setSymbolPage(0)}}/>
+    <label htmlFor="change-filter">Filter files and symbols</label>
+    <input id="change-filter" type="search" value={filter} onChange={e => {setFilter(e.target.value);setPage(0);setSymbolPage(0)}}/>
     <button onClick={() => select(null)} aria-pressed={!selected}>All affected requirements</button>
     {files.slice(page*12,page*12+12).map(([path, changes]) => <div key={path}>
-      <button className="comparison-file" aria-expanded={expanded===path} onClick={() => {setExpanded(expanded===path ? '' : path);setSymbolPage(0)}}>
+      <button className="comparison-file" aria-expanded={expanded===path} onClick={() => {setExpanded(expanded===path ? '' : path);setSymbolPage(0);showFile(path)}}>
         <span aria-hidden="true">{expanded===path ? '▾' : '▸'}</span><span>{path}</span><small>{changes.length}</small></button>
       {expanded===path && <div className="comparison-symbols">{changes.slice(symbolPage*12,symbolPage*12+12).map(c => <button key={`${c.kind}:${c.qualified_name}`} aria-pressed={selected===c} onClick={() => select(c)}>
         <strong>{c.qualified_name}</strong><small>{c.change} / {c.kind}</small></button>)}
@@ -118,8 +123,10 @@ function EvidenceCell({sid,history,revision,assessment}: {sid:number;history:Loa
   return <td>{assessment.error && <button onClick={assessment.retry}>Retry assessment</button>}
     {result && assessment.data ? <><strong>{result.state}</strong><small><a href={`/api/assessments/${assessment.data.id}`}>Assessment #{assessment.data.id}</a></small>
       {result.checks.map((check,i) => <div key={i}>{check.evidence_id && check.snapshot_id && <a href={`/verification?sid=${check.snapshot_id}&evidence=${check.evidence_id}`}>Evidence #{check.evidence_id}</a>}
-        {!!check.reasons?.length && <small>{check.reasons.join('; ')}</small>}</div>)}</> : <>
-    <small>Not assessed</small>{records.length ? records.map(e => <div key={e.id}><a href={`/verification?sid=${sid}&evidence=${e.id}`}>{e.outcome} · #{e.id}</a><small>Test #{e.test_id}</small></div>) : <span className="muted">No observation</span>}</>}</td>
+          {check.evidence_id && check.snapshot_id && <small>{check.snapshot_id===sid?'Recorded on this snapshot':'Baseline evidence'} · snapshot #{check.snapshot_id}</small>}
+          {!!check.reasons?.length && <small>{check.reasons.join('; ')}</small>}</div>)}</> : <small>Not assessed</small>}
+    <small>Observations on #{sid}</small>
+    {records.length ? records.map(e => <div key={e.id}><a href={`/verification?sid=${sid}&evidence=${e.id}`}>{e.outcome} · #{e.id}</a><small>Test #{e.test_id}</small></div>) : <span className="muted">No observation</span>}</td>
 }
 
 type Scan = {id:number; report:{scanner:string; version:string; scanned_files:number; findings:{rule:string;path:string;line:number;message:string;citation:string}[]}}
@@ -140,6 +147,7 @@ function StaticScan({history,sid}: {history:LoadedHistory;sid:number}) {
 function Results({saved, targetHistory}: {saved: Saved; targetHistory: LoadedHistory}) {
   const report = saved.report
   const [selected, select] = useState<Change | null>(() => initialSelection(report.changes))
+  const [file,showFile] = useState(selected?.path ?? report.changed_files[0] ?? '')
   const [inspect, setInspect] = useState(() => window.matchMedia('(min-width: 1200px)').matches)
   const [page,setPage] = useState(0)
   const baseline = useRecord<History>(`/api/snapshots/${saved.base_id}/history`)
@@ -148,8 +156,9 @@ function Results({saved, targetHistory}: {saved: Saved; targetHistory: LoadedHis
   const revisions = selectedRevisions(report.affected, selected)
   const names = useMemo(() => new Map(report.changes.flatMap(c => witnesses(c).map(w => [revisionKey(w),w.key] as const))), [report])
   return <>
+    <p className="muted">{report.changed_files.length} changed files · {report.changes.length} changed symbols · {report.affected.length} potentially affected requirement revisions</p>
     <div className={`comparison-investigation ${inspect && selected ? 'with-inspector' : ''}`}>
-      <FileTree saved={saved} selected={selected} select={c => {select(c);setPage(0);setInspect(Boolean(c))}}/>
+      <FileTree saved={saved} selected={selected} showFile={showFile} select={c => {select(c);if(c) showFile(c.path);setPage(0);setInspect(Boolean(c))}}/>
       <section className="panel comparison-impact"><h2>Requirement impact</h2>
         <p><strong>{selected?.qualified_name ?? 'All affected requirements'}</strong><small>{selected?.path ?? `${report.changes.length} changed symbols`}</small></p>
         {selected && <button aria-expanded={inspect} onClick={() => setInspect(!inspect)}>{inspect ? 'Hide inspector' : 'Inspect component'}</button>}
@@ -166,11 +175,16 @@ function Results({saved, targetHistory}: {saved: Saved; targetHistory: LoadedHis
     </div>
     <p className="muted">Impact paths use the reviews saved with comparison #{saved.id}. The evidence columns show observations recorded on each snapshot, including later runs. For a frozen assessment, open a <a href="/reports">published report</a>.</p>
     <StaticScan history={targetHistory} sid={saved.target_id}/>
+    <VerifyAction sid={saved.target_id} base={saved.base_id} impactId={saved.id} onComplete={targetHistory.retry}/>
+    <FileDiff id={saved.id} files={report.changed_files} file={file} select={showFile}/>
+    <ArchitectureChanges id={saved.id}/>
+    <InvestigationNotes id={saved.id}/>
     <section className="panel"><h2>Impact report #{saved.id}</h2>
       <details><summary>Report provenance</summary>
         <dl>{sides.map(side => <div key={side}><dt>{label[side]} commit</dt><dd><code>{report[`${side}_commit`]}</code></dd></div>)}
           <dt>Comparison algorithm</dt><dd>{report.algorithm}</dd><dt>Report digest</dt><dd><code>{saved.digest}</code></dd>
           <dt>Created</dt><dd>{saved.created_at}</dd></dl><a href={`/api/impact/${saved.id}`}>Open immutable report JSON</a>
+          <CommitDetails sid={saved.base_id} label="Baseline commit metadata"/><CommitDetails sid={saved.target_id} label="Target commit metadata"/>
       </details>
     </section>
     <section className="panel"><h2>Files and coverage</h2>
@@ -244,7 +258,9 @@ export default function Comparison({snapshots}: {snapshots: Snapshot[]}) {
   const snapshot = snapshots.find(s => s.id === (record.data?.target_id ?? targetId))
   return <div className="comparison"><header className="page-head"><div><h1>Snapshot comparison</h1>
     {record.data ? <p><strong>{snapshot?.path.split('/').filter(Boolean).at(-1) ?? `Snapshot #${record.data.target_id}`}</strong> / <code>{record.data.report.base_commit.slice(0,10)} → {record.data.report.target_commit.slice(0,10)}</code> / Impact #{record.data.id}</p>
-      : <p className="muted">Trace changes from a baseline to a target snapshot.</p>}</div></header>
+      : <p className="muted">Trace changes from a baseline to a target snapshot.</p>}</div>
+      {record.data && <div className="actions"><a className="button" href={`/graph?sid=${record.data.target_id}&impact=${record.data.id}`}>Open impact graph</a>
+        <a className="button" href={`/api/impact/${record.data.id}/export`} download={`investigation-${record.data.id}.json`}>Export investigation</a></div>}</header>
     {id && record.error ? <p role="alert">{record.error} <button onClick={record.retry}>Retry report</button> <a href="/comparisons">New comparison</a></p>
       : overview.error || history.error ? <p role="alert">Could not load comparisons: {overview.error || history.error} <button onClick={overview.error ? overview.retry : history.retry}>Retry</button></p>
       : overview.loading || history.loading || (id && !record.data) ? <p>Loading saved comparison…</p> : <Workspace key={`${id ?? ''}:${snapshots.length > 0}`} snapshots={snapshots} saved={id ? record.data : null}/>}

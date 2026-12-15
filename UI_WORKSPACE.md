@@ -9,19 +9,19 @@ specified persistent engineering workspace takes precedence over landing-page he
 ## Discovery and capability matrix
 
 The initial checkpoint is `4e812e0`. Core milestones 1–7 exist. FastAPI serves Jinja
-views plus JSON over PostgreSQL. The local Docker worker is CLI-only. Stored evidence,
+views plus JSON over PostgreSQL. The local Docker worker supports CLI and opt-in loopback requests. Stored evidence,
 reviews, assessments, scans and published reports have distinct lifetimes and reference IDs.
 There was no JS package manager, SPA router, worker queue or user account system.
 
 | Surface | Data and supported actions | Limits / presentation contract |
 |---|---|---|
 | Overview and history | Indexed snapshots, impact records, mapping decisions, verification attempts, scan and report publications; timestamp, type, ID, origin snapshot | Add read-only aggregate/list queries; distinguish no records from read failure |
-| Repository and source | Group snapshots by repository ID; path, commit, index version, files, component kinds, ranges and exact source excerpts | ZIP upload over HTTP, explicit local Git commit via CLI; no remote clone, progress percentages, branch metadata or whole-file editor |
-| Comparison | Create impact via POST, reopen immutable report via GET. Base/target component identities, changes, affected versions and witnesses. Read evidence at each origin | No implied test execution from impact. A baseline observation is not a target run. Unsupported branch/message fields omitted |
-| Graph | Component inventory, actual file membership, reviewed directed edges with decision sequences, deterministic traces and revision changes | Import and route declarations are observations. No resolved call graph. A file membership edge cannot establish security impact |
+| Repository and source | Git or ZIP snapshots, browsable source windows, local commit subject and parents when objects remain available | No remote clone or editor. Set `VULNTRACE_GIT_ROOT` to permit intake by relative repository path and full commit ID |
+| Comparison | Pinned impact paths, origin-specific evidence, file diffs, structural reference changes, notes and JSON export | A baseline observation is not a target run. Source diffs normalize text encoding and line endings; stored digests identify the original bytes |
+| Graph | File and class membership, local imports, same-module named call sites, mapping decisions, findings and test observations | Structural references are derived from stored Python, not proof of runtime dispatch or security impact. Only reviewed paths participate in security traversal |
 | Requirements | Versioned invariant definitions, proposals and append-only decisions, mapped components, test candidates | Author and decision rationale are recorded; no AI provenance inferred, no free-form global comments |
-| Verification | Snapshot history and run/check records, outcomes, environment and artifact digest, exact evidence, assessments | CLI execution. No schedulable web jobs, live progress, or invented logs |
-| Investigation | Stored reports and comparisons; JSON export, review rationale; global search by indexed entity | No generic annotation or account API. Hide settings, notifications, workspace selector and profile |
+| Verification | CLI or explicit browser confirmation; durable runs, outcomes, environment and artifact digest, assessments | Web launch is disabled by default. No scheduler or streaming logs |
+| Investigation | Append-only comparison notes, history links, investigation JSON export, immutable published reports | Notes have operator-supplied names; they are neither mapping reviews nor test evidence |
 
 ## Delivery and verification plan
 
@@ -57,9 +57,24 @@ observation to its origin and shows the decision at the pinned mapping sequence.
 The comparison reads current evidence at each origin; its impact paths are immutable,
 but this investigation view is not a publication-time evidence freeze. Use published
 reports for that. No account service, source-code execution in the browser, complete
-call graph, generic reviewer annotation store or remote ingestion was added. The graph's
+call graph or remote ingestion was added. The graph's
 six-record pages trade whole-repository overview for readable, reachable neighbors.
 Filtering still downloads the snapshot inventory; large-repo load has not been benchmarked.
+
+### Running the extended workspace
+
+Apply `uv run --locked alembic upgrade head` (`0009_web_runs`). For web verification,
+build the trusted image with `docker build -t vulntrace-pytest:m5 runner`, then start
+`VULNTRACE_WEB_VERIFY=1 uv run --locked uvicorn vulntrace.api:app --host 127.0.0.1`.
+Open a saved comparison, expand **Run verification**, confirm, and follow the recorded
+run to its checks. Only one web batch can run at a time. A retry with the same request
+ID cannot launch it twice. If interrupted before publication, a new batch requires a
+new request. A changed impact selection requires a new comparison.
+
+The structural comparison groups references by file path, symbol identity and relationship
+type; it reports occurrence counts and the first source citation on each side. A path move
+is not inferred as a rename. The JSON export contains the saved impact record plus notes,
+snapshot observations, scan references and related publications as of the export transaction.
 
 To develop: in `frontend/`, run `npm ci`, `npm run build`, `npm run lint`, and `npm test`
 (Node 22.13+; `CHROME_BIN` selects Chromium/Edge for the large-report browser test).

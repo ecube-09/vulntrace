@@ -104,6 +104,17 @@ def tree_inputs(root: Path, tree: str) -> dict[str, str]:
     return result
 
 
+def commit_summary(root: Path, commit: str, expected_tree: str) -> dict:
+    """Read immutable object headers, including true parents in shallow checkouts."""
+    raw = _git(root, 1 << 20, "cat-file", "commit", commit)
+    headers, _, message = raw.partition(b"\n\n")
+    if headers.split(b"\n",1)[0] != b"tree " + expected_tree.encode("ascii"):
+        raise IndexErrorDetail("Commit tree does not match the stored snapshot")
+    parents = [line[7:].decode("ascii") for line in headers.splitlines()
+               if re.fullmatch(rb"parent (?:[0-9a-f]{40}|[0-9a-f]{64})",line)]
+    return {"parents":parents, "subject":message.decode("utf-8","replace").strip().partition("\n")[0][:1000]}
+
+
 def write_runner_archive(root: Path, tree: str, destination: BinaryIO) -> None:
     """Export plain committed blobs, without checkout filters, archive attributes or host paths."""
     listing = _git(root, 4 << 20, "ls-tree", "-rlz", tree)

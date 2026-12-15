@@ -30,7 +30,7 @@ def source_url(sid: int, path: str, line: int) -> str:
     return f"/api/snapshots/{sid}/source?" + urlencode({"path": path, "line": line})
 
 
-def source(c: Connection, sid: int, path: str, line: int) -> dict:
+def source(c: Connection, sid: int, path: str, line: int, context: int=2) -> dict:
     row = graph.one(c, """SELECT s.git_commit,f.sha256,b.content FROM source_files f JOIN snapshots s
         ON s.id=f.snapshot_id JOIN source_blobs b USING(sha256) WHERE s.id=:sid AND f.path=:path""",
         sid=sid, path=path)
@@ -40,9 +40,11 @@ def source(c: Connection, sid: int, path: str, line: int) -> dict:
         raise graph.Conflict("Source encoding could not be read") from exc
     if not 1 <= line <= len(lines):
         raise graph.Missing("Line outside this source file")
-    start = max(1, line - 2)
+    start = max(1, line - context)
+    window = lines[start-1:line+context]
     return {"snapshot_id": sid, "git_commit": row["git_commit"], "path": path, "sha256": row["sha256"],
-            "line": line, "start_line": start, "lines": [s[:2000] for s in lines[start-1:line+2]],
+            "line": line, "start_line": start, "lines": [s[:2000] for s in window],
+            "total_lines":len(lines),"truncated":any(len(s)>2000 for s in window),
             "citation": source_url(sid, path, line)}
 
 

@@ -43,6 +43,10 @@ test('large report: selecting a symbol changes its requirement, inspector, evide
     if(req.url.startsWith('/comparisons')){res.setHeader('Content-Type','text/html');res.end('<main></main><script src="/bundle.js"></script>');return}
     res.setHeader('Content-Type','application/json')
     const history = {impact:[],assessments:[],scans:[],evidence:req.url.includes('/2/')?[{id:91,invariant_id:2,version:1,test_id:31,outcome:'passed'}]:[]}
+    if (req.url.startsWith('/api/impact/7/diff?')) {
+      res.end(JSON.stringify({lines:[], limited:false, origins:[1,2].map(sid=>({sid,present:true,sha256:null}))}))
+      return
+    }
     res.end(JSON.stringify(req.url==='/api/impact/7'?saved:req.url.endsWith('/history')?history:[]))
   })
   const profile = await mkdtemp(join(tmpdir(),'comparison-browser-'))

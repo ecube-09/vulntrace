@@ -37,6 +37,8 @@ EVENTS = """
     SELECT 'snapshot' AS kind,id::text AS ref,id AS sid,indexed_at AS at,
         'Snapshot indexed' AS title FROM snapshots
     UNION ALL SELECT 'comparison',id::text,target_id,created_at,'Comparison recorded' FROM impact_reports
+    UNION ALL SELECT 'note',n.impact_id::text,i.target_id,n.created_at,'Investigation note by '||n.actor
+        FROM investigation_notes n JOIN impact_reports i ON i.id=n.impact_id
     UNION ALL SELECT 'review',r.mapping_id::text,m.snapshot_id,r.reviewed_at,
         'Mapping '||r.status||' by '||r.actor FROM mapping_reviews r JOIN mappings m ON m.id=r.mapping_id
     UNION ALL SELECT 'verification',id::text,target_id,created_at,'Verification run recorded' FROM verification_runs

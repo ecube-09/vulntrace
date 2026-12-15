@@ -26,6 +26,9 @@
 .graph-connection {position:relative;isolation:isolate;border:0;background:transparent;color:var(--text);font-size:.78em;padding:.6em .1em}
 .graph-connection::before {content:'';position:absolute;z-index:-1;top:50%;left:0;right:0;border-top:2px solid var(--accent)}
 .graph-connection.contains::before {border-top:2px dashed var(--secondary)}
+.graph-connection:is(.imports,.calls,.declares)::before{border-top:1px dotted var(--secondary)}
+.graph-connection.produced::before{border-top:3px double var(--secondary)}
+.graph-connection.reported::before{border-color:var(--warning)}
 .graph-connection::after {content:'›';position:absolute;right:0;top:50%;transform:translateY(-54%);font-size:1.6em}
 .graph-connection span {background:var(--bg);padding:0 .2em}
 .graph-page button:focus-visible {outline:2px solid var(--accent);outline-offset:2px}

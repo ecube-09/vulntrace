@@ -216,3 +216,22 @@ alignment, multiple headings, heading scale, flush spacing, split pair, button s
 headline, navigation, text-only/no visual and missing motion moment. The compact sidebar
 workspace intentionally does not meet full-screen marketing-page composition rules.
 This is not a visual gate pass or a WCAG certification.
+
+## Structural graph and comparison workflow (`0009_web_runs`)
+
+- Full suite on isolated PostgreSQL schemas, with `VULNTRACE_TEST_RUNNER=1` and
+  `VULNTRACE_TEST_BROWSER` pointing to Edge: **31 passed in 43.09s**, no skips.
+  The ownership fixture checks the source diff, retained import, append-only notes,
+  idempotent web launch, origin-specific evidence export and graph → JUnit navigation.
+  The browser saves a note by keyboard. The Git test reads the parent and subject
+  and reimports a pinned local commit within the configured root.
+- `frontend`: **7 tests passed**, TypeScript, lint and production build succeeded.
+  Backend selected Ruff rules passed. Development DB migrated to `0009_web_runs`.
+- Live Requests snapshot #2: 492 direct class memberships, 267 local import references
+  and 49 same-module call sites. These are static counts; no Requests test run is
+  implied. Checked the comparison, single-snapshot graph and impact graph at 320,
+  390, 768, 1024 and 1440 px. All 15 combinations opened a structural change table
+  or inspected an import edge without a page exception or document-level overflow.
+- TasteSkill's comparison gate reports **FAIL 32**. It flags scrollable source and
+  tree regions as overlapping, as well as alignment, button styles and landing-page
+  composition rules. Functional browser checks are separate from this visual gate.

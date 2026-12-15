@@ -5,9 +5,11 @@ import subprocess
 import sys
 
 from sqlalchemy import text
+from fastapi.testclient import TestClient
+from vulntrace.api import create_app
 
 
-def test_two_commits_are_isolated_repeatable_and_never_imported(pg, tmp_path):
+def test_two_commits_are_isolated_repeatable_and_never_imported(pg, tmp_path, monkeypatch):
     root = tmp_path / "fixture"
     root.mkdir()
 
@@ -47,6 +49,15 @@ def items():
     api.write_text("raise Exception('uncommitted')\n")
     first, second = ingest(a), ingest(b)
     assert first != second and ingest(a) == first
+    with TestClient(create_app(pg),base_url="http://localhost") as client:
+        metadata=client.get(f"/api/snapshots/{second}/commit").json()
+        assert metadata=={"subject":"second","parents":[a]}
+        monkeypatch.setenv("VULNTRACE_GIT_ROOT",str(tmp_path))
+        data={"path":"fixture","commit":b}
+        assert client.post("/api/workspace/import-git",json=data).status_code==403
+        headers={"Origin":"http://localhost"}
+        assert client.post("/api/workspace/import-git",json=data,headers=headers).json()=={"snapshot_id":second}
+        assert client.post("/api/workspace/import-git",json={**data,"path":"../fixture"},headers=headers).status_code==422
 
     def inspect(sid):
         return json.loads(cli("inspect", sid).stdout)

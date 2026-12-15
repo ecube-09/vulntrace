@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { type Snapshot, request, useRecord } from '../shared';
 import './repositories.css';
 import FileTree from './FileTree';
+import CommitDetails from './CommitDetails';
 
 type Declaration = {
   component_id: number;
@@ -12,7 +13,7 @@ type Declaration = {
   line_end: number;
 };
 type FileRecord = { path: string; sha256: string | null };
-type Excerpt = { start_line: number; line: number; lines: string[]; citation: string };
+type Excerpt = { start_line: number; line: number; lines: string[]; citation: string;total_lines:number;truncated:boolean };
 const repoUrl = (repo: number) => `/repositories?repo=${repo}`;
 const snapshotUrl = (sid: number) => `/repositories?sid=${sid}`;
 
@@ -38,12 +39,13 @@ function highlight(text: string) {
 
 function Source({ sid, path, initialLine }: { sid: number; path: string; initialLine: number }) {
   const [line, setLine] = useState(initialLine);
+  const [radius,setRadius] = useState(2);
   const [attempt, retry] = useState(0);
   const [result, setResult] = useState<{ line: number; excerpt?: Excerpt; error?: string } | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     setResult(null);
-    const query = new URLSearchParams({ path, line: String(line) });
+    const query = new URLSearchParams({ path, line: String(line),context:String(radius) });
     request<Excerpt>(`/api/snapshots/${sid}/source?${query}`, { signal: controller.signal })
       .then(excerpt => {
         if (!controller.signal.aborted) setResult({ line, excerpt });
@@ -52,7 +54,7 @@ function Source({ sid, path, initialLine }: { sid: number; path: string; initial
         if (!controller.signal.aborted) setResult({ line, error: String(error) });
       });
     return () => controller.abort();
-  }, [sid, path, line, attempt]);
+  }, [sid, path, line, attempt,radius]);
   const excerpt = result?.line === line ? result.excerpt : undefined;
   return <section className="repo-source">
     <div className="toolbar"><h3>Source excerpt</h3>
@@ -69,7 +71,11 @@ function Source({ sid, path, initialLine }: { sid: number; path: string; initial
         const n = excerpt.start_line + index;
         return <span className="repo-code-line" data-current={n === excerpt.line} key={n}><span className="repo-line-number">{n}</span><code>{/\.pyi?$/i.test(path) ? highlight(text) : text}</code>{'\n'}</span>;
       })}</pre>
-      <a href={excerpt.citation}>Open source citation</a>
+      <div className="toolbar"><a href={excerpt.citation}>Open source citation</a>
+        <button onClick={()=>setRadius(radius===2?25:2)}>{radius===2?'Read more source':'Compact excerpt'}</button>
+        {radius>2 && <><button disabled={excerpt.start_line===1} onClick={()=>setLine(Math.max(1,line-51))}>Previous lines</button>
+          <button disabled={excerpt.start_line+excerpt.lines.length>excerpt.total_lines} onClick={()=>setLine(Math.min(excerpt.total_lines,line+51))}>Next lines</button></>}</div>
+      {excerpt.truncated && <p>Long lines shortened to 2,000 characters.</p>}
     </> : result?.line === line && result.error
       ? <p role="alert">{result.error} <button onClick={() => retry(attempt + 1)}>Retry</button></p>
       : <p role="status">Loading excerpt…</p>}
@@ -146,6 +152,7 @@ export default function Repositories({ snapshots }: { snapshots: Snapshot[] }) {
       Source: sourceKind(selected), Commit: selected.git_commit, 'Index version': selected.index_version,
       Created: selected.created_at, Files: selected.files, Components: selected.components,
     }).map(([label, value]) => value != null && <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+    <CommitDetails sid={selected.id}/>
     <nav className="toolbar" aria-label="Snapshot tools">
       <a href={`/graph?sid=${sid}`}>Graph</a><a href={`/comparisons?sid=${sid}`}>Comparison</a><a href={`/requirements?sid=${sid}`}>Requirements</a>
     </nav>

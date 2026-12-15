@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { type Snapshot, request, useRecord } from '../shared'
 import './registers.css'
+import VerifyAction from './VerifyAction'
 
 type Props = { snapshots: Snapshot[] }
 type Definition = { invariant_id: number; version: number; key: string; title: string; description: string; category: string }
@@ -154,6 +155,7 @@ function VerificationList({ sid }: { sid: number }) {
   return <><div className="toolbar"><a href={`/inspect/${sid}#evidence`}>Assess this snapshot</a>
     {(selected || requirement || run) && <a href={link('verification', sid)}>All verification records</a>}</div>
     {selected && (/^[1-9]\d*$/.test(selected) && Number.isSafeInteger(Number(selected)) ? <EvidenceDetail id={Number(selected)} sid={sid}/> : <p role="alert">Invalid evidence ID.</p>)}
+    <VerifyAction sid={sid} onComplete={history.retry}/>
     <section className="panel"><h2>Snapshot evidence{requirement && ` for requirement #${requirement}`}</h2>
       <div className="toolbar"><label>Find evidence <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Test, run or evidence ID"/></label>
         <label>Outcome <select value={status} onChange={e => setStatus(e.target.value)}><option value="">All outcomes</option>

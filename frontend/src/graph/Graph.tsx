@@ -1,11 +1,13 @@
 import {useMemo, useState} from 'react'
 import WitnessOverlay from './WitnessOverlay'
+import ArchitectureChanges from './ArchitectureChanges'
 import {type Snapshot, request, useRecord} from '../shared'
 import {buildGraph, cid, rid, mappedTests, type Component, type Link, type Impact, type Mapping, type Requirement, type Vertex} from './model'
 import Explorer from './Explorer'
+import type {SyntaxLink,Finding} from './model'
 import './graph.css'
 
-type History = {impact:{id:number; base_id:number; target_id:number}[]; evidence:{id:number; invariant_id:number; version:number; test_id:number; outcome:string}[]}
+type History = {impact:{id:number; base_id:number; target_id:number}[]; scans:{id:number}[]; evidence:{id:number; invariant_id:number; version:number; test_id:number; outcome:string}[]}
 const url = (sid:number, impact?:number) => `/graph?sid=${sid}${impact ? `&impact=${impact}` : ''}`
 const source = (sid:number,c:Component) => `/inspect/${sid}/source?${new URLSearchParams({path:c.path,line:String(c.line_start)})}`
 const readable = (kind:string) => kind.replaceAll('_',' ')
@@ -22,9 +24,12 @@ function Workspace({snapshot,snapshots,reportId,initialComponent}:{snapshot:Snap
   const path = `/api/snapshots/${sid}`
   const components = useRecord<Component[]>(`${path}/components`)
   const files = useRecord<{path:string}[]>(`${path}/files`)
+  const syntax = useRecord<{edges:SyntaxLink[];limited:boolean;skipped:string[]}>(!reportId ? `${path}/structure` : null)
   const requirements = useRecord<Requirement[]>(`/api/repositories/${snapshot.repository_id}/invariants`)
   const mappings = useRecord<Mapping[]>(`${path}/mappings`)
   const history = useRecord<History>(`${path}/history`)
+  const scanId=history.data?.scans.at(-1)?.id
+  const scan=useRecord<{report:{findings:Finding[]}}>(scanId ? `/api/scans/${scanId}`:null)
   const report = useRecord<Impact>(reportId ? `/api/impact/${encodeURIComponent(reportId)}` : null)
   const [impactMode,setImpactMode] = useState(Boolean(reportId))
   const [base,setBase] = useState('')
@@ -71,13 +76,20 @@ function Workspace({snapshot,snapshots,reportId,initialComponent}:{snapshot:Snap
         {report.data.report.runtime_inputs_unknown && ' Runtime input changes are unknown.'}
         {!!report.data.report.changed_runtime_inputs.length && ` Changed runtime inputs: ${report.data.report.changed_runtime_inputs.join(', ')}.`}</p>}
       {report.data && <WitnessOverlay impact={report.data}/>}
+      {report.data && <ArchitectureChanges id={report.data.id}/>}
       <div className="graph-layout">
-      <Explorer {...graph} files={files.data??[]} repository={snapshot.path} initialComponent={initialComponent} impact={report.data} sid={sid} inspect={(node,link)=>setSelection({node,link})}/>
-      <section className="panel graph-inspector" aria-label="Inspector"><h2>{node?.label ?? (edge ? `Mapping #${edge.mapping.id}` : link ? 'File membership' : 'Inspector')}</h2>
+      <div>{syntax.loading && <p role="status">Reading structural references…</p>}
+      {syntax.error && <p role="alert">{syntax.error} <button onClick={syntax.retry}>Retry structural references</button></p>}
+      {syntax.data && (syntax.data.limited || syntax.data.skipped.length>0) && <p>Partial structural coverage · {syntax.data.skipped.length} skipped files{syntax.data.limited && ' · relationship limit reached'}</p>}
+      {scan.error && <p role="alert">{scan.error} <button onClick={scan.retry}>Retry scan</button></p>}
+      <Explorer {...graph} activeNode={node?.id} observations={history.data?.evidence} findings={scan.data?.report.findings} scanId={scanId} syntax={syntax.data?.edges} files={files.data??[]} repository={snapshot.path} initialComponent={initialComponent} impact={report.data} sid={sid} inspect={(node,link)=>setSelection({node,link})}/></div>
+      <section className="panel graph-inspector" aria-label="Inspector"><h2>{node?.label ?? (edge ? `Mapping #${edge.mapping.id}` : link ? link.type : 'Inspector')}</h2>
       {!node && !link && <p className="muted">Select a node or mapping to inspect its record.</p>}
       {node && <><p>{readable(node.kind)} · {node.detail}{node.change && ` · ${node.change}`}</p>
         {node.path && <a href={`/inspect/${sid}/source?${new URLSearchParams({path:node.path,line:'1'})}`}>Open indexed file</a>}
         {node.component && <GraphSource sid={sid} component={node.component}/>}
+        {node.observation && <a href={`/verification?sid=${sid}&evidence=${node.observation.id}`}>Inspect test result and artifact →</a>}
+        {node.finding && <><p>{node.finding.message}</p><a href={`/inspect/${sid}/source?${new URLSearchParams({path:node.finding.path,line:String(node.finding.line)})}`}>Open cited line</a><a href={`/scans/${scanId}`}>Static scan #{scanId}</a></>}
         {node.requirement && <><p>{node.requirement.description}</p><a href={`/requirements?sid=${sid}&requirement=${node.requirement.invariant_id}`}>{node.requirement.key} · v{node.requirement.version}</a></>}
         {testIds.map(id=>{const test=graph.nodes.find(n=>n.id===cid(id)); return test && <p key={id}>Test candidate: <button onClick={()=>setSelection({node:test})}>{test.label}</button></p>})}
         {(node.requirement || node.kind==='test_candidate') && !observations.length &&
@@ -88,8 +100,10 @@ function Workspace({snapshot,snapshots,reportId,initialComponent}:{snapshot:Snap
             <p>{test && <a href={source(sid,test)}>{test.qualified_name}</a>} · {e.outcome}</p>
             <a href={`/verification?sid=${sid}&evidence=${e.id}`}>Evidence #{e.id}</a></div>
         })}</>}
+      {link?.path && <><p>{link.type} · static source reference. This relationship does not establish runtime dispatch or a security requirement.</p><a href={`/inspect/${sid}/source?${new URLSearchParams({path:link.path,line:String(link.line)})}`}>Source · {link.path}:{link.line}</a></>}
       {link?.type==='contains' && <p>Snapshot membership · {link.from==='root' ? snapshot.path : link.from.slice(5)} contains {link.to.startsWith('file:') ? link.to.slice(5) : graph.nodes.find(n=>n.id===link.to)?.label}.</p>}
       {edge && <><p>{graph.nodes.find(n=>n.id===edge.from)?.label} → {graph.nodes.find(n=>n.id===edge.to)?.label}</p><p>{edge.status} · review sequence {edge.sequence} · proposed by {edge.mapping.proposed_by}</p><p>Proposal: {edge.mapping.rationale}</p><ReviewCitation mapping={edge.mapping.id} sequence={edge.sequence}/></>}
+      {link && ['produced','observed for','reported at'].includes(link.type) && <p>{link.from} → {link.to} · Recorded on snapshot #{sid}. Select an endpoint to inspect its provenance.</p>}
       </section>
       </div>
     </>}

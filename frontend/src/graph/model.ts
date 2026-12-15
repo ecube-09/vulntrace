@@ -5,11 +5,13 @@ export type Mapping = {id:number; dependency_id:number; dependent_id:number|null
 type Witness = Revision & {mapping_path:{mapping_id:number; review_sequence:number}[]}
 type Origin = {component_id:number; invariants:Witness[]}
 export type Impact = {id:number; base_id:number; target_id:number; report:{
-  changes:{change:string; base:Origin[]; target:Origin[]}[];
+  changes:{change:string; base:Origin[]; target:Origin[]}[]; changed_files?:string[];
   affected:(Revision & {base_tests:number[]; target_tests:number[]; target_test_candidates:number[]})[];
   changed_runtime_inputs:string[]; runtime_inputs_unknown:boolean
 }}
-export type Vertex = {id:string; label:string; kind:string; detail:string; change?:string; component?:Component; requirement?:Requirement; path?:string}
+export type Observation = {id:number; invariant_id:number; version:number; test_id:number; outcome:string}
+export type Finding = {rule:string;message:string;path:string;line:number;citation:string}
+export type Vertex = {id:string; label:string; kind:string; detail:string; change?:string; component?:Component; requirement?:Requirement; path?:string; observation?:Observation; finding?:Finding}
 export type Edge = {mapping:Mapping; from:string; to:string; status:string; sequence:number}
 export const cid = (id:number) => `c${id}`
 export const rid = (r:Revision) => `r${r.invariant_id}.${r.version}`
@@ -97,7 +99,27 @@ export function mappedTests(nodes:Vertex[], edges:Edge[], requirement:string) {
   return nodes.filter(n=>n.kind==='test_candidate' && upstream.has(n.id))
 }
 
-export type Link = {id:string; from:string; to:string; type:'contains'|'mapping'; reviewed?:Edge}
+export type SyntaxLink = {id:string; from:string; to:string; type:'imports'|'calls'|'declares';path:string;line:number}
+export type Link = {id:string; from:string; to:string; type:'contains'|'mapping'|'produced'|'observed for'|'reported at'|SyntaxLink['type']; reviewed?:Edge; path?:string;line?:number}
+
+export function attachRecords(model:ReturnType<typeof architecture>, observations:Observation[], findings:Finding[], scanId?:number) {
+  const vertices=model.vertices
+  for (const e of observations) {
+    const test=cid(e.test_id), requirement=rid(e)
+    if (!vertices.has(test) && !vertices.has(requirement)) continue
+    const id=`evidence:${e.id}`
+    vertices.set(id,{id,kind:'evidence',label:`Evidence #${e.id}`,detail:e.outcome,observation:e})
+    if (vertices.has(test)) model.links.push({id:`produced:${e.id}`,from:test,to:id,type:'produced'})
+    if (vertices.has(requirement)) model.links.push({id:`observed:${e.id}`,from:id,to:requirement,type:'observed for'})
+  }
+  findings.forEach((f,index)=>{
+    const file=`file:${f.path}`
+    if (!vertices.has(file)) return
+    const id=`finding:${scanId}:${index}`
+    vertices.set(id,{id,kind:'static finding',label:f.rule,detail:`${f.path}:${f.line}`,finding:f})
+    model.links.push({id:`at:${id}`,from:id,to:file,type:'reported at'})
+  })
+}
 export type Row = {node:Vertex; link?:Link}
 export function architecture(nodes:Vertex[], edges:Edge[], files:{path:string}[], repository:string) {
   const root:Vertex = {id:'root', kind:'repository', label:repository.split('/').filter(Boolean).at(-1) ?? repository, detail:repository}
