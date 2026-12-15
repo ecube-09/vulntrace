@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from urllib.request import urlopen
+from urllib.parse import urlsplit
 from zipfile import ZipFile, ZipInfo
 
 from fastapi.testclient import TestClient
@@ -135,6 +136,9 @@ def test_archive_to_cited_report(pg, tmp_path, monkeypatch):
                          actor="reviewer", rationale="Reviewed")
         baseline = verify(pg, base)
         assert [v["outcome"] for v in baseline["report"]["checks"]] == ["passed","passed"]
+        comparison = post(f"snapshots/{base}/impact/{target}")
+        if os.getenv("VULNTRACE_TEST_BROWSER"):
+            check_comparison_browser(c, comparison, target_has_run=False)
         result = verify(pg, target, base)
         check, = result["report"]["checks"]
         assert (check["node"], check["outcome"]) == ("test_ops.py::test_owner", "failed")
@@ -155,6 +159,51 @@ def test_archive_to_cited_report(pg, tmp_path, monkeypatch):
             assert c.get(v["citation"]).status_code == 200
         assert c.get(r["related_runs_at_publication"][0]["impact_citation"]).status_code == 200
         assert c.get(f"/reports/{after['id']}").status_code == 200
+        summary = c.get("/api/workspace/overview").json()
+        assert summary["counts"]["attention_runs"] == 1
+        assert summary["runs"][0]["id"] == result["id"]
+        assert summary["comparisons"][0]["target_id"] == target
+        records = c.get("/api/workspace/history?kind=evidence").json()
+        assert {v["sid"] for v in records} == {base, target}
+        assert all(v["kind"] == "evidence" for v in records)
+        if os.getenv("VULNTRACE_TEST_BROWSER"):
+            check_comparison_browser(c, comparison, target_has_run=True)
+
+
+def check_comparison_browser(client, comparison, target_has_run):
+    """Serve the browser from this test's actual FastAPI app and isolated PostgreSQL schema."""
+    from playwright.sync_api import expect, sync_playwright
+
+    def serve(route):
+        parts = urlsplit(route.request.url)
+        response = client.get(parts.path + ("?" + parts.query if parts.query else ""))
+        route.fulfill(status=response.status_code, body=response.content,
+                      content_type=response.headers.get("content-type", "text/plain"))
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ["VULNTRACE_TEST_BROWSER"])
+        page = browser.new_page(viewport={"width":1440, "height":900})
+        page.route("http://localhost/**", serve)
+        page.goto(f"http://localhost/comparisons?impact={comparison['id']}")
+        row = page.locator(".comparison-impact tbody tr").filter(has_text="owner")
+        expect(row.locator("td").first).to_contain_text("passed")
+        target = row.locator("td").last
+        if target_has_run:
+            expect(target).to_contain_text("failed")
+        else:
+            expect(target).to_contain_text("No observation")
+            expect(target.get_by_role("link")).to_have_count(0)
+        trace = page.locator(".comparison-inspector a").filter(has_text="Trace component").last
+        trace.click()
+        page.get_by_role("button", name="Trace security impact").click()
+        page.get_by_role("button", name="Inspect requirement owner", exact=True).click()
+        inspector = page.get_by_role("region", name="Inspector")
+        if target_has_run:
+            inspector.get_by_role("link", name="Evidence #").click()
+            page.get_by_role("heading", name="JUnit diagnostic").wait_for()
+        else:
+            expect(inspector.get_by_role("link", name="Evidence #")).to_have_count(0)
+        browser.close()
 
 
 @pytest.mark.skipif(not os.getenv("VULNTRACE_TEST_BROWSER"), reason="Set VULNTRACE_TEST_BROWSER to Chromium/Edge")
@@ -183,6 +232,8 @@ def test_browser_intake_review_scan_and_report(pg, tmp_path, monkeypatch):
             page.set_default_timeout(5000)
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
+            page.goto(url)
+            page.get_by_role("heading", name="No comparisons yet").wait_for()
             page.goto(url + "/intake")
             page.get_by_label("Collection name").fill("browser-fixture")
             page.get_by_label("Repository files").set_input_files({
@@ -225,6 +276,13 @@ def test_browser_intake_review_scan_and_report(pg, tmp_path, monkeypatch):
             page.get_by_role("button", name="Publish report").click()
             page.get_by_text("unverified", exact=True).wait_for()
             assert page.get_by_role("link", name="Download JSON").count() == 1
+            page.goto(url + "/history?kind=report")
+            page.get_by_role("link", name="Assurance report published").click()
+            page.get_by_role("link", name="Download JSON").wait_for()
+            page.goto(url + "/search?q=balance")
+            page.locator(".search-result").first.click()
+            page.get_by_role("heading", name="Source excerpt").wait_for()
+            assert "missing_total" in page.locator(".repo-code-line").all_text_contents()[0]
             for width in (320,390,768,1024,1440):
                 page.set_viewport_size({"width":width,"height":900})
                 for path in ["/", "/intake", "/reports", "/reports/1", "/inspect/1", "/scans/1"]:

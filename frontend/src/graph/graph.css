@@ -1,0 +1,39 @@
+.graph-page {display:grid;gap:1rem;min-width:0}
+.graph-page .panel {padding:1rem;min-width:0}
+.graph-controls {display:flex;flex-wrap:wrap;align-items:end;gap:.75rem}
+.graph-controls label {display:grid;gap:.3rem;color:var(--secondary)}
+.graph-controls select {max-width:min(19rem,75vw)}
+.graph-page button[aria-pressed=true] {border-color:var(--accent);color:var(--accent)}
+.graph-explorer {display:grid;gap:.8rem}
+.graph-explorer h2,.graph-explorer p {margin:0}
+.graph-viewport {max-height:42rem;overflow:auto;background:var(--bg);border:1px solid var(--border)}
+.graph-viewport:has(.graph-lanes:empty) {display:none}
+.graph-lanes {box-sizing:border-box;display:grid;padding:.8em;gap:.5em}
+.graph-lane {display:grid;grid-template-columns:minmax(0,1fr) 7.6em minmax(0,1fr);align-items:center}
+.graph-tree {grid-template-columns:1fr 1.6fr;gap:0}
+.graph-tree .graph-lane {position:relative;grid-column:2;grid-template-columns:7.6em 1fr;padding-block:.25em}
+.graph-tree .graph-lane::before {content:'';position:absolute;inset:0 auto 0 0;border-left:1px dashed var(--secondary)}
+.graph-tree .graph-lane:nth-child(2)::before {top:50%}
+.graph-tree .graph-lane:last-child::before {bottom:50%}
+.graph-parent {grid-column:1;align-self:center;display:flex;align-items:center}
+.graph-parent::after {content:'';min-width:1.4em;flex:1;border-top:2px dashed var(--secondary)}
+.graph-card {display:grid;gap:.24em;text-align:left;min-width:0;padding:.5em .75em;font-size:inherit;overflow-wrap:anywhere;background:var(--surface)}
+.graph-card small {color:var(--secondary);font-size:.77em}
+.graph-card strong {font-size:.92em}
+.graph-legend {display:flex;flex-wrap:wrap;gap:.7rem;align-items:center;color:var(--secondary);font-size:.86rem}
+.graph-legend i {display:inline-block;width:1.8rem;vertical-align:middle;border-top:2px solid var(--accent)}
+.graph-legend .membership-key {border-top:2px dashed var(--secondary)}
+.graph-connection {position:relative;isolation:isolate;border:0;background:transparent;color:var(--text);font-size:.78em;padding:.6em .1em}
+.graph-connection::before {content:'';position:absolute;z-index:-1;top:50%;left:0;right:0;border-top:2px solid var(--accent)}
+.graph-connection.contains::before {border-top:2px dashed var(--secondary)}
+.graph-connection::after {content:'›';position:absolute;right:0;top:50%;transform:translateY(-54%);font-size:1.6em}
+.graph-connection span {background:var(--bg);padding:0 .2em}
+.graph-page button:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+.graph-records {max-height:36rem;overflow:auto}
+.graph-records li {margin-block:.4rem}
+.graph-inspector {overflow-wrap:anywhere}
+.graph-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,.34fr);align-items:start;gap:12px}.graph-layout>*{min-width:0}
+.graph-page .toolbar{justify-content:flex-start;gap:8px}.graph-page>.page-head{margin-bottom:0}
+.graph-inspector{position:sticky;top:12px;display:grid;gap:12px}.graph-inspector pre{font-size:11px;padding:8px;background:var(--bg);border-left:2px solid var(--border)}
+.graph-observation{border-top:1px solid var(--border);padding-top:10px}.graph-observation small{color:var(--secondary)}
+@media(max-width:1150px){.graph-layout{grid-template-columns:minmax(0,1fr)}.graph-inspector{position:static}}

@@ -49,7 +49,7 @@ export function Overview({snapshots}:{snapshots:Snapshot[]}) {
   const latest=data?.comparisons[0];
   const base=latest && snapshot(snapshots,latest.base_id), target=latest && snapshot(snapshots,latest.target_id);
   return <><div className="page-head"><div><h1>Overview</h1><p>Repository changes, reviewed requirements and verification evidence.</p></div>
-    <div className="actions"><a className="button" href="/intake">Import snapshot</a><a className="button primary" href="/comparisons">Create comparison <span>↗</span></a></div></div>
+    <div className="actions"><a className="button" href="/intake">Import snapshot</a><a className="button primary" href="/comparisons?new=1">Create comparison <span>↗</span></a></div></div>
     {!data ? <Pending {...record} label="workspace records"/> : <>
     <section aria-label="Workspace counts" className="workspace-counts">{([
       ["Repositories",data.counts.repositories,"/repositories"],["Comparisons",data.counts.comparisons,"/history?kind=comparison"],
@@ -73,7 +73,7 @@ export function Overview({snapshots}:{snapshots:Snapshot[]}) {
         {data.runs.map(r=><a className="queue-row" href={`/verification?sid=${r.target_id}&run=${r.id}`} key={r.id}>Inspect run <code>{r.id.slice(0,8)}</code></a>)}
       </section>
       <section><div className="section-head"><h2>Recent snapshots</h2><a href="/repositories">View all →</a></div>
-        {snapshots.slice(0,4).map(s=><a className="snapshot-row" href={`/repositories?sid=${s.id}`} key={s.id}><strong>{name(s)}</strong><code>{s.git_commit.slice(0,8)}</code><small>{s.files} indexed files · snapshot {s.id}</small></a>)}
+        {snapshots.slice(0,4).map(s=><a className="snapshot-row" href={`/repositories?sid=${s.id}`} key={s.id}><strong>{name(s)}</strong><code>{s.git_commit.slice(0,8)}</code><small>{s.files} indexed {s.files===1 ? 'file' : 'files'} · snapshot {s.id}</small></a>)}
         {!snapshots.length && <p className="empty">Import a ZIP or index a local Git commit to begin.</p>}
       </section></div></div></>}
   </>;

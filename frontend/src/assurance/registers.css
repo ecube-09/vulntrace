@@ -4,7 +4,8 @@
 .assurance-register h2 { margin: 0 0 .8rem; }
 .assurance-register .toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
 .assurance-register label { display: inline-grid; gap: .2rem; max-width: 100%; }
-.assurance-register select { max-width: 100%; }
+.assurance-register select { min-width:0; width:100%; max-width:100%; }
+.assurance-register .page-head label {min-width:0;grid-template-columns:minmax(0,1fr);width:min(100%,380px)}
 .assurance-register .table-scroll { margin-top: .65rem; overflow-x: auto; }
 .assurance-register table { width: 100%; border-collapse: collapse; text-align: left; }
 .assurance-register :is(td,th) { padding: .5rem .65rem; vertical-align: top; border-bottom: 1px solid var(--border); }

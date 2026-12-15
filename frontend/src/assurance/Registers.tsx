@@ -125,9 +125,11 @@ function Artifact({ evidence: e }: { evidence: Origin }) {
     <a download={`evidence-${e.id}.xml`} href={`data:application/xml;charset=utf-8,${encodeURIComponent(e.report_xml)}`}>Download JUnit XML</a>
     {failure && <><h3>JUnit diagnostic</h3><pre>{[failure.getAttribute('message'),failure.textContent].filter(Boolean).join('\n')}</pre></>}</>
 }
-function EvidenceDetail({ id }: { id: number }) {
+function EvidenceDetail({ id, sid }: { id: number; sid: number }) {
   const record = useRecord<Origin>(`/api/evidence/${id}`)
   const e = record.data
+  if (e && e.snapshot_id !== sid) return <section className="panel"><h2>Different origin snapshot</h2>
+    <p>Observation #{id} was collected on snapshot #{e.snapshot_id}. <a href={link('verification',e.snapshot_id,{evidence:String(id)})}>Inspect evidence at its origin</a>.</p></section>
   return <section className="panel"><h2>Evidence #{id}</h2><State {...record}/>{e && <>
     <p><strong>{e.outcome}</strong> · Exit code {e.exit_code} · {e.executed_at}</p>
     <dl>{Object.entries({ 'Origin snapshot': e.snapshot_id, Commit: e.git_commit, Test: e.dependencies.test_key.join(' · '),
@@ -151,7 +153,7 @@ function VerificationList({ sid }: { sid: number }) {
     && `${e.id} ${e.run_id} ${byId.get(e.test_id)?.qualified_name ?? ''} ${e.test_id}`.toLowerCase().includes(search.trim().toLowerCase()))
   return <><div className="toolbar"><a href={`/inspect/${sid}#evidence`}>Assess this snapshot</a>
     {(selected || requirement || run) && <a href={link('verification', sid)}>All verification records</a>}</div>
-    {selected && (/^[1-9]\d*$/.test(selected) && Number.isSafeInteger(Number(selected)) ? <EvidenceDetail id={Number(selected)}/> : <p role="alert">Invalid evidence ID.</p>)}
+    {selected && (/^[1-9]\d*$/.test(selected) && Number.isSafeInteger(Number(selected)) ? <EvidenceDetail id={Number(selected)} sid={sid}/> : <p role="alert">Invalid evidence ID.</p>)}
     <section className="panel"><h2>Snapshot evidence{requirement && ` for requirement #${requirement}`}</h2>
       <div className="toolbar"><label>Find evidence <input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Test, run or evidence ID"/></label>
         <label>Outcome <select value={status} onChange={e => setStatus(e.target.value)}><option value="">All outcomes</option>

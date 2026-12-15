@@ -27,3 +27,4 @@ button:hover,.button:hover{background:var(--elevated);border-color:#56677e;text-
 @media(max-width:600px){#main{padding:18px 12px}.topbar{padding-right:12px}.global-search input{width:100%;min-width:0}.global-search{max-width:170px}.global-search kbd{display:none}.page-head{align-items:start}.section-head{align-items:baseline}button,.button{min-height:40px}h1{font-size:25px}}
 @media(prefers-reduced-motion:no-preference){a,button{transition:background-color .12s,border-color .12s}button:active:not(:disabled),.button:active{transform:translateY(1px)}}
 @media print{.sidebar,.mobile-nav,.topbar{display:none}.workspace-body{margin:0}#main{padding:0}}
+.global-search label{margin:0;font:12px Host,sans-serif;color:var(--text)}.global-search input{min-width:0}.focus-heading h2{font-size:18px}
