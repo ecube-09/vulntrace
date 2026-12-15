@@ -19,10 +19,10 @@ export default function ArchitectureChanges({id}:{id:number}){
   const result=useRecord<Report>(open?`/api/impact/${id}/structure?${params}`:null)
   const data=result.data
   return <details className="panel" onToggle={e=>setOpen(e.currentTarget.open)}><summary><strong>Structural relationship changes</strong></summary>
-    <p>Compare static references by file, declaration kind and symbol name. A moved file appears under both paths. These references do not establish security impact.</p>
+    <p>Compare static references using the file and symbol matches recorded in this comparison. Each citation opens the original snapshot. These references do not establish security impact.</p>
     <form className="toolbar" onSubmit={e=>{e.preventDefault();setFilter(String(new FormData(e.currentTarget).get('q')??''));setPage(1)}}>
       <label>Reference state <select value={status} onChange={e=>{setStatus(e.target.value);setPage(1)}}><option value="">All states</option>{['added','removed','count changed','retained','uncertain'].map(v=><option key={v}>{v}</option>)}</select></label>
-      <label>Relationship <select value={kind} onChange={e=>{setKind(e.target.value);setPage(1)}}><option value="">All types</option>{['declares','calls','imports'].map(v=><option key={v}>{v}</option>)}</select></label>
+      <label>Relationship <select value={kind} onChange={e=>{setKind(e.target.value);setPage(1)}}><option value="">All types</option>{['declares','calls','cross-module calls','imports'].map(v=><option key={v}>{v}</option>)}</select></label>
       <label>Path or symbol<input name="q" maxLength={160}/></label><button>Filter references</button>
     </form>
     {result.loading && <p role="status">Comparing snapshot references…</p>}{result.error && <p role="alert">{result.error} <button onClick={result.retry}>Retry</button></p>}

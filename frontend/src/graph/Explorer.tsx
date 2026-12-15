@@ -4,9 +4,9 @@ import {attachRecords,type Observation,type Finding} from './model'
 
 const readable = (value:string) => value.replaceAll('_',' ')
 const typeCode = (kind:string) => ({repository:'R',file:'F',requirement:'Q',test_candidate:'T',evidence:'E','static finding':'S'}[kind] ?? 'C')
-type Props = {nodes:Vertex[]; edges:Edge[]; activeNode?:string; observations?:Observation[]; findings?:Finding[];scanId?:number;syntax?:Link[]; files:{path:string}[]; repository:string; initialComponent:string|null; impact:Impact|null; sid:number; inspect:(node?:Vertex,link?:Link)=>void}
+type Props = {nodes:Vertex[]; edges:Edge[]; activeNode?:string; initialRelationship?:string;observations?:Observation[]; findings?:Finding[];scanId?:number;syntax?:Link[]; files:{path:string}[]; repository:string; initialComponent:string|null; impact:Impact|null; sid:number; inspect:(node?:Vertex,link?:Link)=>void}
 
-export default function Explorer({nodes,edges,activeNode,observations,findings,scanId,syntax,files,repository,initialComponent,impact,sid,inspect}:Props) {
+export default function Explorer({nodes,edges,activeNode,initialRelationship='',observations,findings,scanId,syntax,files,repository,initialComponent,impact,sid,inspect}:Props) {
   const model = useMemo(()=>{
     const changed=new Set(impact?.report.changed_files??[])
     const data=architecture(nodes,edges,impact?files.filter(f=>changed.has(f.path)):files,repository)
@@ -18,7 +18,10 @@ export default function Explorer({nodes,edges,activeNode,observations,findings,s
     attachRecords(data,observations??[],findings??[],scanId)
     return data
   },[nodes,edges,syntax,files,repository,impact,observations,findings,scanId])
-  const [relationship,setRelationship] = useState('')
+  const [relationship,setRelationship] = useState(initialRelationship)
+  const relationshipTypes = new Set<string>(model.links.map(l=>l.type))
+  if (model.links.some(l=>l.scope==='cross-module')) relationshipTypes.add('cross-module calls')
+  if (initialRelationship) relationshipTypes.add(initialRelationship)
   const [focus,setFocus] = useState(initialComponent ? cid(Number(initialComponent)) : 'root')
   const [tracing,setTracing] = useState(false)
   const [depth,setDepth] = useState(Infinity)
@@ -41,7 +44,7 @@ export default function Explorer({nodes,edges,activeNode,observations,findings,s
     const reached = impact ? witnessEdges(impact,sid,focus,edges,depth) : traceGraph(edges,focus,depth).edges
     for (const e of reached) rows.push({node:model.vertices.get(e.to)!,link:{from:e.from,to:e.to,id:`e${e.mapping.id}`,type:'mapping',reviewed:e}})
   } else if (status || relationship) {
-    for (const link of model.links) if ((!status||link.reviewed?.status===status) && (!relationship||link.type===relationship)) rows.push({link,node:model.vertices.get(link.to)!})
+    for (const link of model.links) if ((!status||link.reviewed?.status===status) && (!relationship||link.type===relationship||`${link.scope} ${link.type}`===relationship)) rows.push({link,node:model.vertices.get(link.to)!})
   } else if (searching || (focus==='root' && impact)) {
     for (const n of model.vertices.values()) if (n.id!=='root') rows.push({node:n})
   } else {
@@ -83,11 +86,11 @@ export default function Explorer({nodes,edges,activeNode,observations,findings,s
       <span><i className="membership-key"/> contains</span><span><i className="mapping-key"/> directed mapping (review status shown)</span></div>
     {scanId && <p className="muted">Static findings: <a href={`/scans/${scanId}`}>snapshot scan #{scanId}</a>. Test observations are shown at their origin revision.</p>}
     <div className="toolbar graph-controls">
-      <label>Relationship<select value={relationship} disabled={tracing} onChange={e=>{setRelationship(e.target.value);setPage(0)}}><option value="">All relationships</option>{[...new Set(model.links.map(l=>l.type))].sort().map(t=><option key={t}>{t}</option>)}</select></label>
+      <label>Relationship<select value={relationship} disabled={tracing} onChange={e=>{setRelationship(e.target.value);setPage(0)}}><option value="">All relationships</option>{[...relationshipTypes].sort().map(t=><option key={t}>{t}</option>)}</select></label>
       <label>Find node<input type="search" value={text} placeholder="Name or path" onChange={e=>{setText(e.target.value);setPage(0)}}/></label>
       <label>Node type<select value={kind} onChange={e=>{setKind(e.target.value);setPage(0)}}><option value="">All types</option>{[...new Set([...model.vertices.values()].map(n=>n.kind))].filter(k=>k!=='repository').sort().map(k=><option key={k} value={k}>{readable(k)}</option>)}</select></label>
       <label>Mapping status<select disabled={tracing} value={tracing?'confirmed':status} onChange={e=>{setStatus(e.target.value);setPage(0)}}><option value="">All statuses</option>{['confirmed','pending','rejected'].map(s=><option key={s}>{s}</option>)}</select></label>
-      {impact && <label>Change state<select value={change} onChange={e=>{setChange(e.target.value);setPage(0)}}><option value="">All changes</option>{['added','modified','deleted','ambiguous','context'].map(s=><option key={s}>{s}</option>)}</select></label>}
+      {impact && <label>Change state<select value={change} onChange={e=>{setChange(e.target.value);setPage(0)}}><option value="">All changes</option>{['added','modified','moved','renamed','deleted','ambiguous','context'].map(s=><option key={s}>{s}</option>)}</select></label>}
     </div>
     <div className="toolbar"><button onClick={()=>navigate(model.root)}>{impact?'Report overview':'Repository root'}</button>
       {selectedNode && selectedNode.id!=='root' && <button onClick={()=>navigate(selectedNode)}>Explore {selectedNode.label}</button>}

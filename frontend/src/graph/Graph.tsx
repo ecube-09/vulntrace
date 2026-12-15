@@ -7,7 +7,8 @@ import Explorer from './Explorer'
 import type {SyntaxLink,Finding} from './model'
 import './graph.css'
 
-type History = {impact:{id:number; base_id:number; target_id:number}[]; scans:{id:number}[]; evidence:{id:number; invariant_id:number; version:number; test_id:number; outcome:string}[]}
+type History = {impact:{id:number; base_id:number; target_id:number}[]; verification_runs:{id:string;created_at:string}[]; scans:{id:number}[]; evidence:{id:number; invariant_id:number; version:number; test_id:number; outcome:string}[]}
+type Run = {id:string;target_id:number;report:{checks:{test_id:number;node:string;dispatch?:{profiled:boolean;limited:boolean;unmatched:number;edges:{caller:number;callee:number;path:string;line:number;events:number}[]}}[]}}
 const url = (sid:number, impact?:number) => `/graph?sid=${sid}${impact ? `&impact=${impact}` : ''}`
 const source = (sid:number,c:Component) => `/inspect/${sid}/source?${new URLSearchParams({path:c.path,line:String(c.line_start)})}`
 const readable = (kind:string) => kind.replaceAll('_',' ')
@@ -28,6 +29,20 @@ function Workspace({snapshot,snapshots,reportId,initialComponent}:{snapshot:Snap
   const requirements = useRecord<Requirement[]>(`/api/repositories/${snapshot.repository_id}/invariants`)
   const mappings = useRecord<Mapping[]>(`${path}/mappings`)
   const history = useRecord<History>(`${path}/history`)
+  const [runId,setRunId] = useState(new URLSearchParams(location.search).get('run')??'')
+  const run=useRecord<Run>(runId && !reportId ? `/api/verification-runs/${encodeURIComponent(runId)}`:null)
+  const references=useMemo(()=>{
+    const links:Link[]=[...(syntax.data?.edges??[])]
+    if(run.data?.target_id===sid) {
+      for(const check of run.data.report.checks) {
+        for(const [i,edge] of (check.dispatch?.edges??[]).entries()) {
+          links.push({id:`dispatch:${runId}:${check.test_id}:${i}`,type:'runtime dispatch',
+            from:cid(edge.caller),to:cid(edge.callee),path:edge.path,line:edge.line,events:edge.events,run:runId,test:check.node})
+        }
+      }
+    }
+    return links
+  },[syntax.data,run.data,sid,runId])
   const scanId=history.data?.scans.at(-1)?.id
   const scan=useRecord<{report:{findings:Finding[]}}>(scanId ? `/api/scans/${scanId}`:null)
   const report = useRecord<Impact>(reportId ? `/api/impact/${encodeURIComponent(reportId)}` : null)
@@ -79,10 +94,22 @@ function Workspace({snapshot,snapshots,reportId,initialComponent}:{snapshot:Snap
       {report.data && <ArchitectureChanges id={report.data.id}/>}
       <div className="graph-layout">
       <div>{syntax.loading && <p role="status">Reading structural references…</p>}
+      {!reportId && <div className="panel"><label htmlFor="dispatch-run">Runtime dispatch · verification run</label>
+        <select id="dispatch-run" value={runId} onChange={e=>{setSelection(null);setRunId(e.target.value)}}>
+          <option value="">Static references only</option>{history.data?.verification_runs.map(r=><option key={r.id} value={r.id}>{r.created_at} · {r.id}</option>)}
+        </select>
+        {!history.data?.verification_runs.length && <p>No verification run recorded on this snapshot.</p>}
+        {run.loading && <p role="status">Loading observed calls…</p>}{run.error && <p role="alert">{run.error} <button onClick={run.retry}>Retry</button></p>}
+        {run.data && (run.data.target_id!==sid ? <p role="alert">This run belongs to another snapshot.</p> :
+          <><p>Observed Python calls during the selected tests, on the test thread. Unexecuted paths are unknown.</p>
+          {run.data.report.checks.map(c=><p key={c.test_id}><code>{c.node}</code> · {c.dispatch
+            ? `${c.dispatch.edges.length} resolved call sites${!c.dispatch.profiled || c.dispatch.limited?' · partial capture':''} · ${c.dispatch.unmatched} unmatched`
+            : 'No dispatch capture'}</p>)}{!run.data.report.checks.length && <p>No checks selected.</p>}</>)}
+      </div>}
       {syntax.error && <p role="alert">{syntax.error} <button onClick={syntax.retry}>Retry structural references</button></p>}
       {syntax.data && (syntax.data.limited || syntax.data.skipped.length>0) && <p>Partial structural coverage · {syntax.data.skipped.length} skipped files{syntax.data.limited && ' · relationship limit reached'}</p>}
       {scan.error && <p role="alert">{scan.error} <button onClick={scan.retry}>Retry scan</button></p>}
-      <Explorer {...graph} activeNode={node?.id} observations={history.data?.evidence} findings={scan.data?.report.findings} scanId={scanId} syntax={syntax.data?.edges} files={files.data??[]} repository={snapshot.path} initialComponent={initialComponent} impact={report.data} sid={sid} inspect={(node,link)=>setSelection({node,link})}/></div>
+      <Explorer {...graph} key={runId} initialRelationship={runId && !reportId?'runtime dispatch':''} activeNode={node?.id} observations={history.data?.evidence} findings={scan.data?.report.findings} scanId={scanId} syntax={references} files={files.data??[]} repository={snapshot.path} initialComponent={initialComponent} impact={report.data} sid={sid} inspect={(node,link)=>setSelection({node,link})}/></div>
       <section className="panel graph-inspector" aria-label="Inspector"><h2>{node?.label ?? (edge ? `Mapping #${edge.mapping.id}` : link ? link.type : 'Inspector')}</h2>
       {!node && !link && <p className="muted">Select a node or mapping to inspect its record.</p>}
       {node && <><p>{readable(node.kind)} · {node.detail}{node.change && ` · ${node.change}`}</p>
@@ -100,7 +127,11 @@ function Workspace({snapshot,snapshots,reportId,initialComponent}:{snapshot:Snap
             <p>{test && <a href={source(sid,test)}>{test.qualified_name}</a>} · {e.outcome}</p>
             <a href={`/verification?sid=${sid}&evidence=${e.id}`}>Evidence #{e.id}</a></div>
         })}</>}
-      {link?.path && <><p>{link.type} · static source reference. This relationship does not establish runtime dispatch or a security requirement.</p><a href={`/inspect/${sid}/source?${new URLSearchParams({path:link.path,line:String(link.line)})}`}>Source · {link.path}:{link.line}</a></>}
+      {link?.path && <>{link.run ? <p>Observed dispatch · {link.events} call events during <code>{link.test}</code>. <a href={`/verification?sid=${sid}&run=${link.run}`}>Inspect run</a></p> :
+        <p>{link.scope} {link.type} · static source reference. This relationship does not establish runtime dispatch or a security requirement.</p>}
+        <a href={`/inspect/${sid}/source?${new URLSearchParams({path:link.path,line:String(link.line)})}`}>Source · {link.path}:{link.line}</a></>}
+      {(link?.type==='calls'||link?.run) && graph.nodes.filter(n=>n.id===link.to && n.component).map(n=>
+        <p key={n.id}>Callee: <a href={source(sid,n.component!)}>{n.component!.path} · {n.label}</a></p>)}
       {link?.type==='contains' && <p>Snapshot membership · {link.from==='root' ? snapshot.path : link.from.slice(5)} contains {link.to.startsWith('file:') ? link.to.slice(5) : graph.nodes.find(n=>n.id===link.to)?.label}.</p>}
       {edge && <><p>{graph.nodes.find(n=>n.id===edge.from)?.label} → {graph.nodes.find(n=>n.id===edge.to)?.label}</p><p>{edge.status} · review sequence {edge.sequence} · proposed by {edge.mapping.proposed_by}</p><p>Proposal: {edge.mapping.rationale}</p><ReviewCitation mapping={edge.mapping.id} sequence={edge.sequence}/></>}
       {link && ['produced','observed for','reported at'].includes(link.type) && <p>{link.from} → {link.to} · Recorded on snapshot #{sid}. Select an endpoint to inspect its provenance.</p>}

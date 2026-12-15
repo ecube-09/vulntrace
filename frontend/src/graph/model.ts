@@ -99,8 +99,8 @@ export function mappedTests(nodes:Vertex[], edges:Edge[], requirement:string) {
   return nodes.filter(n=>n.kind==='test_candidate' && upstream.has(n.id))
 }
 
-export type SyntaxLink = {id:string; from:string; to:string; type:'imports'|'calls'|'declares';path:string;line:number}
-export type Link = {id:string; from:string; to:string; type:'contains'|'mapping'|'produced'|'observed for'|'reported at'|SyntaxLink['type']; reviewed?:Edge; path?:string;line?:number}
+export type SyntaxLink = {id:string; from:string; to:string; type:'imports'|'calls'|'declares';path:string;line:number;scope?:string}
+export type Link = {id:string; from:string; to:string; type:'contains'|'mapping'|'produced'|'observed for'|'reported at'|'runtime dispatch'|SyntaxLink['type']; reviewed?:Edge; path?:string;line?:number; scope?:string;run?:string; test?:string;events?:number}
 
 export function attachRecords(model:ReturnType<typeof architecture>, observations:Observation[], findings:Finding[], scanId?:number) {
   const vertices=model.vertices

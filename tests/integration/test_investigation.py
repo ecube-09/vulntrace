@@ -112,7 +112,10 @@ def test_offline_requests_advisory(pg, tmp_path, monkeypatch):
 def test_archive_to_cited_report(pg, tmp_path, monkeypatch):
     code = "def owner(a,b): return a == b\ndef active(user): return bool(user)\n"
     tests = ("from controls import owner, active\n"
-             "def test_owner(): assert not owner(1,2)\n"
+             "class Policy:\n def check(self): return False\n"
+             "class Ownership(Policy):\n def check(self): return owner(1,2)\n"
+             "def invoke(policy): return policy.check()\n"
+             "def test_owner(): assert not invoke(Ownership())\n"
              "def test_active(): assert not active('')\n")
     def snapshot(body):
         return capture(pg, tmp_path, monkeypatch, [("controls.py", body), ("test_ops.py", tests)])["snapshot_id"]
@@ -164,6 +167,10 @@ def test_archive_to_cited_report(pg, tmp_path, monkeypatch):
         result = c.get(f"/api/verification-runs/{payload['request_id']}").json()
         check, = result["report"]["checks"]
         assert (check["node"], check["outcome"]) == ("test_ops.py::test_owner", "failed")
+        symbols = {e["component_id"]: e["qualified_name"] for e in c.get(f"/api/snapshots/{target}/components").json()}
+        observed = {(symbols[e["caller"]], symbols[e["callee"]]) for e in check["dispatch"]["edges"]}
+        assert check["dispatch"]["profiled"] and ("invoke","Ownership.check") in observed
+        assert ("invoke","Policy.check") not in observed and ("Ownership.check","owner") in observed
         env = result["report"]["environment_digest"]
         a = post(f"snapshots/{base}/assess/{target}", environment_digest=env)
         before = post(f"assessments/{a['id']}/reports")
@@ -244,6 +251,12 @@ def check_comparison_browser(client, comparison, target_has_run):
         if target_has_run:
             inspector.get_by_role("link", name="Evidence #").click()
             page.get_by_role("heading", name="JUnit diagnostic").wait_for()
+            sid = comparison["target_id"]
+            run = client.get(f"/api/snapshots/{sid}/history").json()["verification_runs"][-1]["id"]
+            page.goto(f"http://localhost/graph?sid={sid}&run={run}")
+            page.get_by_label("Relationship", exact=False).select_option("runtime dispatch")
+            page.get_by_role("button",name="Inspect runtime dispatch: invoke to Ownership.check",exact=True).click()
+            expect(page.locator(".graph-inspector")).to_contain_text("test_ops.py::test_owner")
         else:
             expect(inspector.get_by_role("link", name="Evidence #")).to_have_count(0)
         browser.close()

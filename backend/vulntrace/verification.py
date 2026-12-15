@@ -11,6 +11,32 @@ from . import evidence, graph, impact, sandbox
 from .repository import write_runner_archive
 
 
+def dispatch_record(trace, functions):
+    """Resolve runner locations against this exact snapshot. Never promote a call to a reviewed edge."""
+    if not isinstance(trace, dict) or not isinstance(trace.get("calls"), list):
+        return None
+    edges = []
+    skipped = 0
+    for row in trace["calls"][:256]:
+        if not isinstance(row, list) or len(row) != 4:
+            skipped += 1
+            continue
+        caller, line, callee, count = row
+        if not all(isinstance(loc, list) and len(loc) == 3 and isinstance(loc[0], str)
+                   and isinstance(loc[1], str) and type(loc[2]) is int for loc in (caller, callee)):
+            skipped += 1
+            continue
+        origin, dest = functions.get(tuple(caller)), functions.get(tuple(callee))
+        if (not origin or not dest or type(count) is not int or count < 1 or type(line) is not int
+                or not origin["code_line"] <= line <= origin["line_end"]):
+            skipped += 1
+            continue
+        edges.append({"caller": origin["component_id"], "callee": dest["component_id"],
+                      "path": origin["path"], "line": line, "events": count})
+    return {"edges": edges, "unmatched": skipped, "limited": bool(trace.get("limited")),
+            "profiled": trace.get("profiled") is True}
+
+
 def selection(target: impact.Inventory, affected: list[dict], base: impact.Inventory | None):
     checks = {}
     blocked = []
@@ -25,7 +51,8 @@ def selection(target: impact.Inventory, affected: list[dict], base: impact.Inven
         if base is not None:
             for cid in entry["base_tests"]:
                 key = evidence.identity(base.by_id[cid])
-                if len(base.groups[key]) != 1 or len(target.groups.get(key, [])) != 1:
+                if (not entry.get("moved_base_tests", {}).get(str(cid))
+                        and (len(base.groups[key]) != 1 or len(target.groups.get(key, [])) != 1)):
                     blocked.append({**rev, "base_test_id": cid, "reason": "Missing or ambiguous target match"})
         for cid in sorted(candidates):
             test = target.by_id[cid]
@@ -96,6 +123,8 @@ def verify(db: Engine, target_id: int, base_id: int | None = None, *,
     # together, checking review sequences again in this new consistent snapshot.
     with store.begin() as c:
         current = impact.inventory(c, target_id)
+        functions = {(e["path"], e["qualified_name"], e["code_line"]): e for e in current.by_id.values()
+                     if e["kind"] == "function" and e["code_line"]}
         for check in checks:
             cid = check["test_id"]
             result = results.get(cid)
@@ -104,6 +133,9 @@ def verify(db: Engine, target_id: int, base_id: int | None = None, *,
                 check.update(outcome="infrastructure_error",
                              detail=result.error if result else report["preparation_error"])
                 continue
+            dispatch = dispatch_record(result.trace, functions)
+            if dispatch is not None:
+                check["dispatch"] = dispatch
             for rev in check["revisions"]:
                 iid, version = rev["invariant_id"], rev["version"]
                 if impact.digest(evidence.contract(current, iid, version)) != rev["contract_digest"]:

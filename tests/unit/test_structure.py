@@ -39,3 +39,23 @@ def outer(shadow):
         for i, e in enumerate(index_source(path, content).entities, 1)
     ]
     assert not observe([(path, content)], components)["edges"]
+
+
+def test_cross_module_paths_aliases_reexports_local_imports_and_shadowing():
+    files = [
+        ("src/pkg/lib.py", b"def real(): return 3\n"),
+        ("src/pkg/__init__.py", b"from .lib import real as public\n"),
+        ("src/main.py", b"""import pkg.lib
+import pkg.lib as mod
+from pkg import public as alias
+from pkg import lib as child
+def use():
+    from pkg.lib import real as local
+    return pkg.lib.real(), mod.real(), alias(), child.real(), local()
+def shadow(mod): return mod.real()
+""")]
+    components = [{**vars(e), "path": path} for path, data in files for e in index_source(path, data).entities]
+    for i, e in enumerate(components):
+        e["component_id"] = i
+    edges = [e for e in observe(files, components)["edges"] if e["type"] == "calls"]
+    assert len(edges) == 5 and all(e["to"] == "c0" and e["line"] == 7 for e in edges)

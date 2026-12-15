@@ -17,8 +17,8 @@ There was no JS package manager, SPA router, worker queue or user account system
 |---|---|---|
 | Overview and history | Indexed snapshots, impact records, mapping decisions, verification attempts, scan and report publications; timestamp, type, ID, origin snapshot | Add read-only aggregate/list queries; distinguish no records from read failure |
 | Repository and source | Git or ZIP snapshots, browsable source windows, local commit subject and parents when objects remain available | No remote clone or editor. Set `VULNTRACE_GIT_ROOT` to permit intake by relative repository path and full commit ID |
-| Comparison | Pinned impact paths, origin-specific evidence, file diffs, structural reference changes, notes and JSON export | A baseline observation is not a target run. Source diffs normalize text encoding and line endings; stored digests identify the original bytes |
-| Graph | File and class membership, local imports, same-module named call sites, mapping decisions, findings and test observations | Structural references are derived from stored Python, not proof of runtime dispatch or security impact. Only reviewed paths participate in security traversal |
+| Comparison | Pinned impact paths, origin-specific evidence, rename/move matches, file diffs, structural reference changes, notes and JSON export | Moves carry their match basis and both original component IDs. Matching never transfers a baseline observation or approval |
+| Graph | File and class membership, local imports, same- and cross-module call sites, run-specific observed dispatch, mapping decisions, findings and test observations | Static references and profiled Python calls are separate relationship types. Only reviewed paths participate in security traversal |
 | Requirements | Versioned invariant definitions, proposals and append-only decisions, mapped components, test candidates | Author and decision rationale are recorded; no AI provenance inferred, no free-form global comments |
 | Verification | CLI or explicit browser confirmation; durable runs, outcomes, environment and artifact digest, assessments | Web launch is disabled by default. No scheduler or streaming logs |
 | Investigation | Append-only comparison notes, history links, investigation JSON export, immutable published reports | Notes have operator-supplied names; they are neither mapping reviews nor test evidence |
@@ -71,10 +71,21 @@ run to its checks. Only one web batch can run at a time. A retry with the same r
 ID cannot launch it twice. If interrupted before publication, a new batch requires a
 new request. A changed impact selection requires a new comparison.
 
-The structural comparison groups references by file path, symbol identity and relationship
-type; it reports occurrence counts and the first source citation on each side. A path move
-is not inferred as a rename. The JSON export contains the saved impact record plus notes,
+The structural comparison aligns references across paired files and symbols, retaining
+each side's source citation. File moves use unique exact bytes or distinctive shared
+lines; symbols match within paired files, by a unique name-neutral declaration AST,
+or by similar statements and a matching signature. Ambiguous matches stay separate.
+Older saved comparisons remain unchanged; use **Compare again with move detection**.
+The JSON export contains the saved impact record plus notes,
 snapshot observations, scan references and related publications as of the export transaction.
+
+In **Architecture**, filter by **cross-module calls** for statically resolved local imports
+(including aliases and explicit re-exports). For observed dispatch, rebuild the runner image
+after updating, run reviewed checks, then select a run under **Runtime dispatch**. The
+inspector links the actual caller site, callee and run. Capture covers indexed Python function
+frames on the test thread during the pytest call phase (up to 256 distinct sites per test).
+Native calls, child processes, other threads and unexecuted alternatives are outside its scope.
+Historical runs without a trace remain readable and are marked as such.
 
 To develop: in `frontend/`, run `npm ci`, `npm run build`, `npm run lint`, and `npm test`
 (Node 22.13+; `CHROME_BIN` selects Chromium/Edge for the large-report browser test).

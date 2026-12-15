@@ -1,6 +1,7 @@
 """Run a single exact pytest node offline, without a bind mount or a host fallback."""
 from dataclasses import dataclass
 import os
+import json
 import re
 import selectors
 import subprocess
@@ -39,6 +40,7 @@ class Result:
     exit_code: int | None
     xml: str = ""
     error: str = ""
+    trace: dict | None = None
 
 
 def execute(env: dict, archive: BinaryIO, node: str) -> Result:
@@ -62,8 +64,8 @@ def execute(env: dict, archive: BinaryIO, node: str) -> Result:
                         if not chunk:
                             break
                         data.extend(chunk)
-                        if len(data) > 262144:
-                            return Result(None, error="Report exceeds 256 KiB")
+                        if len(data) > 262144 + 65536 + 16:
+                            return Result(None, error="Runner output exceeds limit")
                     else:
                         return Result(None, error="Docker wall-clock deadline exceeded")
                 code = proc.wait(timeout=max(0, deadline - time.monotonic()))
@@ -71,11 +73,22 @@ def execute(env: dict, archive: BinaryIO, node: str) -> Result:
                     return Result(code, error="Check timed out")
                 if code not in {0, 1} or not data:
                     return Result(code, error="Runner or collection error; no usable single-check report")
-                return Result(code, data.decode("utf-8"))
+                trace = None
+                if data.startswith(b"VT-DISPATCH/1\n"):
+                    _, encoded, data = data.split(b"\n", 2)
+                    if len(encoded) <= 65536:
+                        try:
+                            trace = json.loads(encoded)
+                        except (ValueError, RecursionError):
+                            # Optional profiling metadata is not the assertion artifact.
+                            trace = None
+                if len(data) > 262144:
+                    return Result(None, error="Report exceeds 256 KiB")
+                return Result(code, data.decode("utf-8"), trace=trace)
             finally:
                 if proc.poll() is None:
                     proc.kill()
-    except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
+    except (OSError, subprocess.SubprocessError, ValueError, RecursionError) as exc:
         return Result(None, error=f"Runner communication error: {type(exc).__name__}")
     finally:
         # --rm handles normal exits. Also stop the uniquely named container if

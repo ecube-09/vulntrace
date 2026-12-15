@@ -235,3 +235,21 @@ This is not a visual gate pass or a WCAG certification.
 - TasteSkill's comparison gate reports **FAIL 32**. It flags scrollable source and
   tree regions as overlapping, as well as alignment, button styles and landing-page
   composition rules. Functional browser checks are separate from this visual gate.
+
+## Cross-module calls, observed dispatch and move detection
+
+- **34 Python tests passed in 52.51s**, with isolated PostgreSQL schemas, the rebuilt
+  offline Docker runner and headless Edge enabled. **7 frontend tests passed**;
+  TypeScript, lint and the production build succeeded.
+- The ownership fixture calls `policy.check()` through an interface. The test verifies
+  the resolved `invoke → Ownership.check` edge, the absence of `invoke → Policy.check`,
+  and the graph inspector's link to the test that actually ran. Static tests cover
+  dotted imports, aliases, local imports, re-exports, and shadowed names.
+- Comparison tests cover an edited file moved to a different path, a symbol renamed in
+  place, an edited symbol moved between existing files, and duplicate-content candidates
+  left unpaired. The paired diff and retained call relationship cite both original paths.
+- In the live workspace, regenerating Requests comparison #1 created **comparison #2**
+  and preserved #1's digest. #2 pairs **17 files** and **575 moved symbols**. Snapshot
+  #2 has **327 static cross-module call sites**; this is not runtime evidence for Requests.
+  Verified the old/new adapters diff and selected a cross-module edge on desktop and
+  mobile. All ten graph/comparison checks at 320–1440 px had no document overflow or JS errors.

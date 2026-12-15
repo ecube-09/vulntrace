@@ -105,6 +105,7 @@ function RunDetail({ id, sid }: { id: string; sid: number }) {
   const record = useRecord<Run>(`/api/verification-runs/${encodeURIComponent(id)}`)
   const report = record.data?.report
   return <><State {...record}/>{report && <><p>Runner image: {report.image}</p>
+    <a href={`/graph?sid=${sid}&run=${id}`}>Inspect runtime dispatch in graph</a>
     {report.preparation_error && <p>Preparation error: {report.preparation_error}</p>}
     {report.checks.length === 0 && <p>No checks selected.</p>}
     {!!report.checks.length && <Table columns={['Test','Executed','Outcome','Evidence']}>{report.checks.map(c => <tr key={c.test_id}><td>{c.node}</td><td>{c.executed_at ?? 'Not executed'}</td>

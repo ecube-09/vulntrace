@@ -9,7 +9,7 @@ import CommitDetails from '../repositories/CommitDetails'
 
 type Saved = { id: number; base_id: number; target_id: number; digest: string; created_at: string; report: {
   base_commit: string; target_commit: string; algorithm: string; changes: Change[]; affected: Revision[];
-  changed_files: string[]; changed_runtime_inputs: string[]; runtime_inputs_unknown: boolean;
+  changed_files: string[]; file_moves?:{base:string;target:string;basis:string}[]; changed_runtime_inputs: string[]; runtime_inputs_unknown: boolean;
   diagnostics: Record<'base' | 'target', Record<string, string[]>>
 } }
 type Observation = { id: number; invariant_id: number; version: number; test_id: number; outcome: string; executed_at: string; run_id: string }
@@ -36,12 +36,13 @@ function SideDetail({side, change, saved}: {side: typeof sides[number]; change: 
   const records = change[side]
   const components = useRecord<{component_id: number; line_start: number; line_end: number}[]>(records.length ? `/api/snapshots/${sid}/components` : null)
   return <section><h3>{label[side]} <span className="badge">#{sid}</span></h3>
+    {change.base_path && <p><code>{side==='base'?change.base_path:change.path} · {side==='base'?change.base_name:change.qualified_name}</code></p>}
     {!records.length && <p>No matched component on this side.</p>}
     {components.error && <p role="alert">{components.error} <button onClick={components.retry}>Retry source</button></p>}
     {records.map(record => {
       const location = components.data?.find(c => c.component_id === record.component_id)
       return <div key={record.component_id}><a href={graph(sid, saved.id, record.component_id)}>Trace component #{record.component_id}</a>
-        {location && <Excerpt sid={sid} path={change.path} line={location.line_start}/>}
+        {location && <Excerpt sid={sid} path={(side==='base' && change.base_path)||change.path} line={location.line_start}/>}
         {record.invariants.length === 0 && <p className="muted">No confirmed invariant path recorded.</p>}
         {record.invariants.map(w => <div key={`${w.invariant_id}:${w.version}`}><strong>{w.key} v{w.version}</strong>
           <ol>{w.mapping_path.map(h => <li key={h.mapping_id}>Mapping #{h.mapping_id}, review {h.review_sequence}</li>)}</ol></div>)}
@@ -67,6 +68,7 @@ function Drawer({change, saved, close}: {change: Change; saved: Saved; close: ()
   const content = <>
     <div className="comparison-inspector-head"><strong>Component inspector</strong><button aria-label="Close inspector" onClick={close}>Close</button></div>
     <h2 id="comparison-detail">{change.qualified_name}</h2><code>{change.path}</code><p>{change.kind} / {change.change}</p>
+    {change.match_basis && <p>Match basis: {change.match_basis}{change.definition_edited && ' · definition also edited'}</p>}
     {sides.map(side => <SideDetail key={side} side={side} change={change} saved={saved}/>)}
   </>
   return overlay ? <dialog ref={ref} className="comparison-drawer" aria-labelledby="comparison-detail" onCancel={close}>{content}</dialog>
@@ -85,11 +87,13 @@ function FileTree({saved, selected, select, showFile}: {saved:Saved; selected:Ch
   const files = useMemo(() => {
     const byPath = new Map<string,Change[]>()
     const q = filter.trim().toLowerCase()
-    for (const path of saved.report.changed_files) if (path.toLowerCase().includes(q)) byPath.set(path,[])
+    const moved = new Map(saved.report.file_moves?.map(m=>[m.base,m.target]))
+    for (const path of saved.report.changed_files) if (path.toLowerCase().includes(q)) byPath.set(moved.get(path)??path,[])
     for (const c of saved.report.changes) {
-      if (!`${c.path} ${c.qualified_name} ${c.change}`.toLowerCase().includes(q)) continue
-      if (!byPath.has(c.path)) byPath.set(c.path,[])
-      byPath.get(c.path)!.push(c)
+      if (!`${c.path} ${c.base_path??''} ${c.qualified_name} ${c.base_name??''} ${c.change}`.toLowerCase().includes(q)) continue
+      const path = moved.get(c.path)??c.path
+      if (!byPath.has(path)) byPath.set(path,[])
+      byPath.get(path)!.push(c)
     }
     return [...byPath]
   }, [filter,saved])
@@ -101,7 +105,7 @@ function FileTree({saved, selected, select, showFile}: {saved:Saved; selected:Ch
     <button onClick={() => select(null)} aria-pressed={!selected}>All affected requirements</button>
     {files.slice(page*12,page*12+12).map(([path, changes]) => <div key={path}>
       <button className="comparison-file" aria-expanded={expanded===path} onClick={() => {setExpanded(expanded===path ? '' : path);setSymbolPage(0);showFile(path)}}>
-        <span aria-hidden="true">{expanded===path ? '▾' : '▸'}</span><span>{path}</span><small>{changes.length}</small></button>
+        <span aria-hidden="true">{expanded===path ? '▾' : '▸'}</span><span>{path}{saved.report.file_moves?.find(m=>m.target===path) && <small>Moved from {saved.report.file_moves.find(m=>m.target===path)?.base}</small>}</span><small>{changes.length}</small></button>
       {expanded===path && <div className="comparison-symbols">{changes.slice(symbolPage*12,symbolPage*12+12).map(c => <button key={`${c.kind}:${c.qualified_name}`} aria-pressed={selected===c} onClick={() => select(c)}>
         <strong>{c.qualified_name}</strong><small>{c.change} / {c.kind}</small></button>)}
         {!changes.length && <small>No changed symbols.</small>}<Pager page={symbolPage} count={changes.length} size={12} change={setSymbolPage}/></div>}
@@ -176,7 +180,7 @@ function Results({saved, targetHistory}: {saved: Saved; targetHistory: LoadedHis
     <p className="muted">Impact paths use the reviews saved with comparison #{saved.id}. The evidence columns show observations recorded on each snapshot, including later runs. For a frozen assessment, open a <a href="/reports">published report</a>.</p>
     <StaticScan history={targetHistory} sid={saved.target_id}/>
     <VerifyAction sid={saved.target_id} base={saved.base_id} impactId={saved.id} onComplete={targetHistory.retry}/>
-    <FileDiff id={saved.id} files={report.changed_files} file={file} select={showFile}/>
+    <FileDiff id={saved.id} files={report.changed_files} moves={report.file_moves} file={file} select={showFile}/>
     <ArchitectureChanges id={saved.id}/>
     <InvestigationNotes id={saved.id}/>
     <section className="panel"><h2>Impact report #{saved.id}</h2>
@@ -241,6 +245,7 @@ function Workspace({snapshots, saved}: {snapshots: Snapshot[]; saved: Saved | nu
       {history.data && !history.data.impact.some(i => i.target_id === targetId) && <p>No saved comparison for this target.</p>}
     </details></>
   return <>
+    {saved && showSaved && !saved.report.file_moves && <p>This saved comparison predates move detection. <button disabled={busy} onClick={compare}>Compare again with move detection</button></p>}
     {saved ? <details className="comparison-setup"><summary>Change snapshots or open a saved report</summary>{controls}</details> : <section className="panel">{controls}</section>}
     {showSaved ? <Results key={saved.id} saved={saved} targetHistory={history}/> : <div className="empty">Compare the selected snapshots to inspect symbol changes and their evidence.</div>}
   </>

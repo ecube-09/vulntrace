@@ -7,8 +7,10 @@
   1 MiB per Python blob and 32 MiB Python source per snapshot. Reimports reread and
   parse inputs before the unique key suppresses duplicate publication.
 - AST declarations are syntax observations, not runtime resolution. Router mount prefixes,
-  cross-module bindings, conditional registration, middleware, pytest plugins, fixtures,
-  and dynamic calls are not resolved. Test candidates follow basic filename/name conventions.
+  computed imports, conditional registration, middleware, pytest plugins and fixtures
+  are not generally resolved. The architecture graph follows unambiguous local imports
+  and records actual dispatch during traced test calls; neither is a whole-program runtime graph.
+  Test candidates follow basic filename/name conventions.
   Absence of a route or diagnostic is not proof of complete coverage.
 - Only local repository intake is implemented. Intake bounds are not a hostile-input execution
   sandbox. The local Git reader/parser currently has no process-wide CPU or memory isolation.

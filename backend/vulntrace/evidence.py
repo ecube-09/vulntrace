@@ -128,7 +128,7 @@ def ingest(c: Connection, sid: int, run: ImportedRun) -> graph.Row:
     if not has_implementation(deps, test):
         raise graph.Conflict("Map an implementation dependency before recording evidence")
     deps.update(runtime_inputs=inv.inputs, test_file_digest=inv.files[test["path"]],
-                algorithm=impact.ALGORITHM, test_key=list(identity(test)))
+                algorithm=impact.FINGERPRINT_ALGORITHM, test_key=list(identity(test)))
     inserted = graph.rows(c, """INSERT INTO evidence(snapshot_id,repository_id,invariant_id,version,test_id,
         run_id,actor,executed_at,environment_digest,outcome,report_xml,report_digest,request_digest,dependencies,
         exit_code) VALUES (:sid,:repo,:invariant_id,:version,:test_id,:run_id,:actor,:executed_at,
@@ -148,7 +148,7 @@ def validity(row: graph.Row, origin: impact.Inventory, target: impact.Inventory,
     """A result remains an observation forever; only its applicability is evaluated."""
     pinned = row["dependencies"]
     reasons = []
-    if pinned["algorithm"] != impact.ALGORITHM:
+    if pinned["algorithm"] != impact.FINGERPRINT_ALGORITHM:
         reasons.append("fingerprint algorithm differs")
     if row["environment_digest"] != env:
         reasons.append("runner environment differs")

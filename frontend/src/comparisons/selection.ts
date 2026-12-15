@@ -1,6 +1,6 @@
 export type Witness = { invariant_id: number; version: number; key: string; mapping_path: { mapping_id: number; review_sequence: number }[] }
 type Match = { component_id: number; invariants: Witness[] }
-export type Change = { path: string; kind: string; qualified_name: string; change: string; base: Match[]; target: Match[] }
+export type Change = { path: string; kind: string; qualified_name: string; change: string; base_path?:string;base_name?:string;match_basis?:string;definition_edited?:boolean; base: Match[]; target: Match[] }
 export type Revision = { invariant_id: number; version: number; base_tests: number[]; target_tests: number[]; target_test_candidates: number[] }
 export const revisionKey = (r: {invariant_id:number; version:number}) => `${r.invariant_id}:${r.version}`
 export const graph = (sid: number, impact: number, component: number) => `/graph?sid=${sid}&impact=${impact}&component=${component}`

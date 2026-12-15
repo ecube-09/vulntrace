@@ -2,7 +2,7 @@ import {useMemo, useState} from 'react'
 import {graph} from '../comparisons/selection'
 import {pageSize, type Impact} from './model'
 
-type Change = Impact['report']['changes'][number] & {qualified_name?:string; path?:string}
+type Change = Impact['report']['changes'][number] & {qualified_name?:string; path?:string;base_path?:string;base_name?:string}
 type Witness = Change['base'][number]['invariants'][number] & {key?:string}
 type Path = {component:number; witness:Witness}
 type Pair = {id:number; name:string; base:Path[]; target:Path[]}
@@ -59,7 +59,7 @@ export default function WitnessOverlay({impact}:{impact:Impact}) {
   const query = filter.trim().toLowerCase()
   const matches = useMemo(() => rows.filter(({change,pair,status:recorded}) => {
     if (status && status !== recorded) return false
-    return !query || [change.qualified_name,change.path,change.change,pair?.name,pair?.id].join(' ').toLowerCase().includes(query)
+    return !query || [change.qualified_name,change.path,change.base_path,change.base_name,change.change,pair?.name,pair?.id].join(' ').toLowerCase().includes(query)
   }),[rows,query,status])
   const pages = Math.max(1,Math.ceil(matches.length/pageSize))
   const current = Math.min(page,pages-1)
@@ -77,6 +77,7 @@ export default function WitnessOverlay({impact}:{impact:Impact}) {
     {matches.slice(current*pageSize,(current+1)*pageSize).map(({key,change,pair,status}) => <details key={key}>
       <summary><strong>{change.qualified_name ?? change.path ?? 'Changed component'}</strong>{pair && ` · ${pair.name}`} · {status}</summary>
       <p>{change.path && <code>{change.path} · </code>}{change.change}</p>
+      {change.base_path && <p>Baseline: <code>{change.base_path} · {change.base_name}</code></p>}
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%, 16rem),1fr))',gap:'1rem'}}>
         {sides.map(side => <Paths key={side} side={side} change={change} pair={pair} impact={impact}/>)}
       </div>
