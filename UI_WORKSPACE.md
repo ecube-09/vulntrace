@@ -43,3 +43,24 @@ Feature modules own domain records and interactions; shared code owns snapshot i
 fetch cancellation, retry and shell presentation. Do not populate the app with examples.
 Principal risks: version mixing, confusing source findings with assertions, overwhelming
 large AST inventories, stale fetches during navigation and losing the original record.
+
+## Engineering handoff
+
+The seven navigation areas, global search, source explorer, revision comparison,
+two graph modes, evidence viewer and history register are integrated. A saved comparison
+opens at `/comparisons?impact=ID`; a graph deep link includes `sid`, `impact` and
+`component`. The overlay compares witnessed requirement paths on both sides, not every
+runtime edge in a program. File membership, recorded witness hops, test candidates and
+actual observations have different meanings and controls. The inspector links each
+observation to its origin and shows the decision at the pinned mapping sequence.
+
+The comparison reads current evidence at each origin; its impact paths are immutable,
+but this investigation view is not a publication-time evidence freeze. Use published
+reports for that. No account service, source-code execution in the browser, complete
+call graph, generic reviewer annotation store or remote ingestion was added. The graph's
+six-record pages trade whole-repository overview for readable, reachable neighbors.
+Filtering still downloads the snapshot inventory; large-repo load has not been benchmarked.
+
+To develop: in `frontend/`, run `npm ci`, `npm run build`, `npm run lint`, and `npm test`
+(Node 22.13+; `CHROME_BIN` selects Chromium/Edge for the large-report browser test).
+Commit source and rebuilt local assets together. See `TESTING.md` for observed checks.

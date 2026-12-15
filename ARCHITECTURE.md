@@ -201,7 +201,12 @@ Static observations never contribute to assurance counts. The immutable record d
 assessment and digest; publishing again after new scans can create a distinct report. Read the
 saved JSON via `/api/reports/{id}` or its human-readable version at `/reports/{id}`.
 
-FastAPI serves autoescaped Jinja views and local static assets. The UI submits requests to the
+FastAPI serves the React/TypeScript investigation workspace inside a shared Jinja shell.
+`frontend/src/` groups comparison, graph, register, repository and activity features;
+`backend/vulntrace/workspace.py` supplies read-only navigation queries. A Vite build is
+checked in under `backend/vulntrace/static/app/` so startup and wheel installation require
+no Node runtime. Rebuild after editing TS or feature CSS: `cd frontend && npm ci && npm run build`.
+The existing inspector, intake and published report views remain server-rendered. The UI submits requests to the
 same review/scan/assessment APIs as other clients; it does not connect to Docker. The graph view
 distinguishes pending/rejected edges from confirmed paths. Typed evidence, including baseline
 reuse, remains visible in published reports.

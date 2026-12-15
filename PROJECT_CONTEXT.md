@@ -31,7 +31,8 @@ uv run vulntrace inspect 1   # replace 1 with the returned snapshot_id
 
 With the database URL still set, run `uv run alembic upgrade head` (also upgrades an
 existing M1 database) and `uv run uvicorn vulntrace.api:app --host 127.0.0.1 --port 8000`.
-Open <http://127.0.0.1:8000/> and select a snapshot. The workspace supports ZIP intake,
+Open <http://127.0.0.1:8000/> for the workspace. Open the latest comparison on Overview,
+or select two revisions under Comparisons. The workspace supports ZIP intake,
 invariant and mapping forms, review decisions, component search, dependency paths, cited
 scanner findings, assessments and reports. `/docs` exposes the same domain API. Fonts and
 workspace assets are served locally; no frontend build is required.

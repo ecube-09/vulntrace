@@ -15,4 +15,6 @@
    and read-only tools exercised through an actual MCP stdio client.
 7. **Completed and functionally tested: integration and evaluation.** Bounded ZIP intake, an
    end-to-end ownership regression and unrelated control, published reports, graph and review
-   UI. Browser and visual checks are recorded in `TESTING.md`; real-project evaluation is pending.
+   UI. Browser and visual checks and the external Requests comparison are recorded in `TESTING.md`.
+
+The subsequent React workspace capability matrix, milestone plan and handoff are in `UI_WORKSPACE.md`.

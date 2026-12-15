@@ -193,3 +193,26 @@ same snapshots produced scans 6, 7 and 8. Scan 6 matched CVE-2024-35195 at
 scan 8 retained all 18 S501 observations. No files were skipped. Original scan
 records 1, 2 and 5 remained readable with their original results. Full suite with
 PostgreSQL, Docker and Edge enabled: **29 passed in 44.49s**.
+
+## React investigation workspace
+
+Full Python suite: **29 passed in 44.51s**, with Compose PostgreSQL, Edge and Docker
+enabled. The expanded ownership acceptance test opened a real comparison in a browser:
+before target execution, only the baseline had a passing observation. After target
+execution, the reviewer could follow the changed component to the ownership requirement,
+open its target evidence, and read the failed JUnit diagnostic. The ZIP/review/publication
+browser test also followed search results and reopened a report from investigation history.
+
+TypeScript, Vite production build, ESLint and **7 frontend tests** passed. Tests include
+bounded rendering of a synthetic 1,981-change report, direction/depth/cycle handling,
+rejected and pending edges excluded from security traversal, historical review sequences
+and files without declarations. Eight live workspace routes were opened at 320, 390,
+768, 1280 and 1440 pixels with no page exceptions or document-level horizontal overflow.
+
+TasteSkill desktop renders inspected: Overview, Requests comparison and dependency graph.
+The operator Overview visual gate returned **FAIL 27** (round 1; no waivers). Remaining
+categories: hero fill/screen, section height/structure, container edges, grid and row
+alignment, multiple headings, heading scale, flush spacing, split pair, button styles,
+headline, navigation, text-only/no visual and missing motion moment. The compact sidebar
+workspace intentionally does not meet full-screen marketing-page composition rules.
+This is not a visual gate pass or a WCAG certification.
