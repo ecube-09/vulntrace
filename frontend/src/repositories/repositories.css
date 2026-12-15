@@ -1,0 +1,35 @@
+/* Repository workbench: use the application surface and type system. */
+.repo-page { display: grid; gap: 1rem; min-width: 0; }
+.repo-page :is(h1, h2, h3, h4, code, dd, td, .page-head p) { overflow-wrap: anywhere; }
+.repo-page :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.repo-page .toolbar { flex-wrap: wrap; }
+.repo-facts { display: flex; flex-wrap: wrap; gap: 1rem 2rem; margin: 0; padding: 1rem; }
+.repo-facts dt, .repo-declarations small { color: var(--secondary); }
+.repo-facts dd { margin: .25rem 0 0; }
+.repo-explorer { padding: 1rem; min-width: 0; }
+.repo-split { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 2fr); gap: 1rem; }
+.repo-split aside { border-right: 1px solid var(--border); padding-right: 1rem; min-width: 0; }
+.repo-split aside input { width: 100%; display: block; margin: .4rem 0; }
+.repo-split ul { list-style: none; margin: .5rem 0; padding: 0; overflow: auto; max-height: 28rem; }
+.repo-split .repo-declarations { max-height: 12rem; }
+.repo-split li button { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .25rem .75rem; width: 100%; text-align: start; overflow-wrap: anywhere; background: transparent; border: 0; color: var(--text); padding: .45rem .6rem; }
+.repo-split li button:hover, .repo-split li button[aria-pressed=true] { background: var(--elevated); }
+.repo-split li button[aria-pressed=true] { box-shadow: inset 2px 0 var(--accent); }
+.repo-file h3, .repo-source h3 { margin: .5rem 0; }
+.repo-source form { display: flex; gap: .35rem; align-items: center; }
+.repo-source input { width: 5rem; }
+.repo-source pre { background: var(--bg); overflow: auto; padding: .6rem 0; }
+.repo-code-line { display: block; width: max-content; min-width: 100%; }
+.repo-code-line[data-current=true] { background: var(--elevated); }
+.repo-line-number { display: inline-block; color: var(--secondary); padding: 0 .75rem; min-width: 3em; text-align: right; user-select: none; }
+.repo-keyword { color: var(--accent); font-weight: 650; }
+.repo-comment { color: var(--secondary); font-style: italic; }
+.repo-string { color: var(--accent); }
+.repo-tree summary { cursor: pointer; padding: .35rem; overflow-wrap: anywhere; }
+.repo-split aside .repo-tree ul { border-inline-start: 1px solid var(--border); margin: 0 0 0 .6rem; padding-inline-start: .35rem; max-height: none; overflow: visible; }
+.repo-page caption { text-align: start; padding: .6rem; color: var(--secondary); }
+@media (max-width: 700px) {
+  .repo-split { grid-template-columns: minmax(0, 1fr); }
+  .repo-split aside { border: 0; border-bottom: 1px solid var(--border); padding: 0 0 .6rem; }
+  .repo-split aside ul { max-height: 10rem; }
+}

@@ -1,0 +1,25 @@
+.assurance-register { display: grid; gap: 1rem; min-width: 0; }
+.assurance-register > * { min-width: 0; }
+.assurance-register .panel { padding: 1rem; }
+.assurance-register h2 { margin: 0 0 .8rem; }
+.assurance-register .toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
+.assurance-register label { display: inline-grid; gap: .2rem; max-width: 100%; }
+.assurance-register select { max-width: 100%; }
+.assurance-register .table-scroll { margin-top: .65rem; overflow-x: auto; }
+.assurance-register table { width: 100%; border-collapse: collapse; text-align: left; }
+.assurance-register :is(td,th) { padding: .5rem .65rem; vertical-align: top; border-bottom: 1px solid var(--border); }
+.assurance-register th { color: var(--secondary); }
+.assurance-register td strong { display: block; }
+.assurance-register td p { margin: .25rem 0; }
+.assurance-register summary { cursor: pointer; overflow-wrap: anywhere; padding: .3rem 0; }
+.assurance-register dl { display: grid; gap: .35rem; }
+.assurance-register dl div { display: grid; grid-template-columns: 10rem 1fr; gap: .5rem; }
+.assurance-register dt { color: var(--secondary); }
+.assurance-register dd { margin: 0; }
+.assurance-register pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 22rem; overflow-y: auto; }
+@media (max-width: 650px) {
+  .assurance-register .panel { padding: .75rem; }
+  .assurance-register table { min-width: 32rem; }
+  .assurance-register .page-head { flex-wrap: wrap; }
+  .assurance-register dl div { grid-template-columns: 1fr; gap: .1rem; }
+}

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import Connection, Engine
@@ -13,7 +13,7 @@ from sqlalchemy.exc import OperationalError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.concurrency import run_in_threadpool
 
-from . import archive, evidence, graph, impact, inspector, investigation
+from . import archive, evidence, graph, impact, inspector, investigation, workspace
 from .store import database
 
 
@@ -64,9 +64,36 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     async def conflict(_: Request, exc: graph.Conflict):
         return JSONResponse({"detail": str(exc)}, status_code=409)
 
-    @app.get("/", response_class=HTMLResponse)
-    def home(c: DB):
-        return inspector.home(c)
+    pages = {"/": "Overview", "/repositories": "Repositories", "/comparisons": "Comparisons",
+             "/graph": "Dependency graph", "/requirements": "Requirements",
+             "/verification": "Verification", "/history": "Investigation history", "/search": "Search"}
+
+    def workspace_page(request: Request):
+        return inspector.render("application", title=pages[request.url.path], route=request.url.path)
+
+    for path in pages:
+        app.add_api_route(path, workspace_page, response_class=HTMLResponse, include_in_schema=False)
+
+    @app.get("/api/workspace/snapshots")
+    def inventory(c: DB):
+        return workspace.inventory(c)
+
+    @app.get("/api/workspace/overview")
+    def overview(c: DB):
+        return workspace.overview(c)
+
+    @app.get("/api/workspace/history")
+    def activity(c: DB, kind: str = "", page: Annotated[int, Query(ge=1, le=1000000)] = 1):
+        return workspace.history(c, kind, page)
+
+    @app.get("/api/workspace/search")
+    def search(c: DB, q: Annotated[str, Query(max_length=160)] = ""):
+        return workspace.search(c, q)
+
+    @app.get("/api/snapshots/{sid}/files")
+    def files(c: DB, sid: graph.ID):
+        graph.snapshot(c, sid)
+        return graph.rows(c, "SELECT path,sha256 FROM source_files WHERE snapshot_id=:s ORDER BY path", s=sid)
 
     @app.get("/inspect/{sid}", response_class=HTMLResponse)
     def inspect(sid: graph.ID, c: DB, q: str = "", page: graph.ID = 1):
