@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block content %}
+<p class="crumb"><a href="/">Snapshots</a> / Intake</p>
+<section class="split intro"><div><p class="kicker"><i></i> Source intake</p><h1>Import a<br>snapshot<span class="period">.</span></h1>
+<p class="lead">Use the same collection name for each ZIP version you want to compare. VulnTrace records the archive digest and a synthetic Git commit.</p></div>
+<form class="formpanel" id="upload"><h2>ZIP archive</h2>
+<label for="collection">Collection name</label><input id="collection" name="collection" required maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]*" placeholder="billing-service">
+<label for="file">Repository files</label><input type="file" id="file" accept=".zip,application/zip" required>
+<p class="meta">16 MiB compressed · 4,000 entries · regular files only</p>
+<button class="btn btn--primary">Import snapshot ↗</button><output aria-live="polite"></output></form></section>
+<section class="panel"><h2>Local Git commit</h2><p>From the project root, point the CLI at a worktree and its full commit ID.</p>
+<pre>uv run vulntrace import "$REPOSITORY" "$COMMIT"</pre></section>
+{% endblock %}

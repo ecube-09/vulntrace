@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero" data-enter>
+  <div class="wrap home-layout">
+  <div class="split">
+  <div><p class="kicker"><i></i> Local workspace</p>
+    <h1 data-enter-whole>Repository<br>assurance<span class="period">.</span></h1>
+    <p class="lead">Follow a Python change from its source line to a reviewed requirement and the test that checked it.</p>
+    <a class="btn btn--primary" href="/intake">Import snapshot <span>↗</span></a>
+    {% if snapshots %}<a class="btn btn--secondary" href="#register">See snapshots ↓</a>{% endif %}
+  </div>
+  <div class="blueprint app-frame" data-enter-media data-moment="iris-opens">
+    <div class="sheet-title"><span>Dependency graph</span><span>FIG. 01</span></div>
+    <svg viewBox="0 0 520 250" role="img" aria-label="Schematic: a source component branches to two reviewed dependency paths">
+      <defs><pattern id="grid" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#bed2ff" opacity=".48"/></pattern></defs>
+      <rect width="520" height="250" fill="url(#grid)"/>
+      <g fill="none" stroke="#b1caff" stroke-width="2"><path d="M28 154H112M208 154h44q14 0 24-12l46-55q10-12 24-12h116"/><path d="M208 154h72q10 0 20 10l36 34q11 10 24 10h102"/></g>
+      <g stroke="#e5edff" stroke-width="1.8" stroke-linejoin="round">
+        <path fill="#284bac" d="m77 153 76-42 80 42-76 43z"/><path fill="#476ed1" d="m77 138 76-42 80 42-76 43z"/><path fill="#8cacf9" d="m77 123 76-42 80 42-76 43z"/><path fill="#f1f5ff" d="m77 108 76-42 80 42-76 43z"/>
+        <path stroke="#315ac4" d="m116 106 38-21m-26 27 39-21m-27 28 24-13"/>
+        <g fill="#2456d6"><circle cx="28" cy="154" r="6"/><circle cx="359" cy="75" r="7"/><circle cx="359" cy="208" r="7"/><rect x="451" y="67" width="16" height="16"/><rect x="451" y="200" width="16" height="16"/></g>
+      </g>
+      <g fill="white" font-family="monospace" font-size="12"><text x="78" y="224">Source component</text><text x="339" y="55">Mapping</text><text x="339" y="187">Mapping</text></g>
+    </svg>
+    <div class="sheet-title"><span>Source → Invariant</span><span>Reviewed links</span></div>
+  </div></div>
+<div class="countbar">{% for count,label in [(counts.repositories,'Repositories'),(snapshots|length,'Snapshots'),(counts.scans,'Static scans'),(counts.evidence,'Test observations')] %}
+  <div><strong>{{ count }}</strong><span>{{ label }}</span></div>{% endfor %}</div>
+</div></section>
+<section class="panel" id="register"><div class="wrap"><div class="sectionhead"><h2>Indexed snapshots</h2><span class="meta">Newest first</span></div>
+{% for s in snapshots %}<a class="entry" href="/inspect/{{ s.id }}"><b>{{ s.path|basename }}</b><code>{{ s.git_commit[:12] }}</code><span class="meta">Snapshot {{ s.id }} →</span></a>
+{% else %}<div class="empty"><h3>No snapshots indexed</h3><p>Import a ZIP or index a local Git commit to start a repository record.</p><a class="btn btn--secondary" href="/intake">Import snapshot ↗</a></div>{% endfor %}</div></section>
+{% endblock %}

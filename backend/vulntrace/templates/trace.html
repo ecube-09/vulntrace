@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block content %}
+<p class="crumb"><a href="/inspect/{{ sid }}">Snapshot {{ sid }}</a> / Dependency trace</p>
+<div class="intro"><p class="kicker"><i></i> Component {{ start.component_id }}</p><h1>{{ start.qualified_name }}</h1>
+<p class="meta"><a href="/api/snapshots/{{ sid }}/source?{{ query({'path':start.path,'line':start.line_start}) }}">{{ start.path }}:{{ start.line_start }}</a> · {{ start.kind }}</p></div>
+<section class="panel"><div class="sectionhead"><h2>Confirmed paths</h2><span class="meta">{{ result.invariants|length }} reachable</span></div>
+{% for v in result.invariants %}<div class="route"><h3>{{ v.key }} v{{ v.version }}</h3><ol class="rail">{% for hop in v.mapping_path %}{% set edge=edges[hop.mapping_id] %}<li><strong>{{ ids[edge.dependency_id].qualified_name }}</strong><a href="/api/mappings/{{ hop.mapping_id }}">Mapping {{ hop.mapping_id }} · review {{ hop.review_sequence }}</a></li>{% endfor %}<li><strong>{{ v.key }}</strong><small>Invariant revision {{ v.version }}</small></li></ol></div>
+{% else %}<p>No confirmed path to an invariant.</p>{% endfor %}<p class="meta">A confirmed dependency is not a verification result.</p></section>{% endblock %}

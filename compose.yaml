@@ -1,0 +1,18 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: vulntrace
+      POSTGRES_USER: vulntrace
+      POSTGRES_PASSWORD: ${VULNTRACE_DB_PASSWORD:?Set VULNTRACE_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vulntrace -d vulntrace"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+volumes:
+  pgdata:

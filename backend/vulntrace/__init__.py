@@ -1,0 +1,1 @@
+"""VulnTrace local assurance index."""

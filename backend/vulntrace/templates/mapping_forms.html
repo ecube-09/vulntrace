@@ -1,0 +1,20 @@
+<details><summary>Define an invariant</summary>
+<form class="formpanel" data-json="/api/repositories/{{ snap.repository_id }}/invariants">
+<label>Key<input name="key" maxlength="80" required placeholder="own-record"></label>
+<label>Category<select name="category">{% for value in ['authentication','resource_ownership','role_based_authorization','multi_tenant_isolation'] %}<option value="{{ value }}">{{ value|replace('_',' ') }}</option>{% endfor %}</select></label>
+<label>Title<input name="title" required maxlength="160"></label><label>Requirement<input name="description" required maxlength="4000"></label>
+<label>Author<input name="actor" required maxlength="160"></label><button class="btn">Create invariant</button><output aria-live="polite"></output></form></details>
+<details><summary>Propose a mapping</summary>
+<form class="formpanel" data-json="/api/snapshots/{{ snap.id }}/mappings">
+<label>Dependency component ID<input name="dependency_id" type="number" min="1" required></label>
+<label for="destination">Dependent</label><select id="destination" name="destination"><option value="">Another component</option>
+{% for d in definitions %}<option value="{{ d.invariant_id }}:{{ d.version }}">{{ d.key }} v{{ d.version }}</option>{% endfor %}</select>
+<label>Dependent component ID (for component links)<input name="dependent_id" type="number" min="1"></label>
+<label>Author<input name="actor" required maxlength="160"></label><label>Reason<input name="rationale" required maxlength="4000"></label>
+<button class="btn">Propose mapping</button><output aria-live="polite"></output></form></details>
+{% if mappings %}<details><summary>Review a mapping</summary>
+<form class="formpanel" data-review>
+<label>Mapping<select name="mapping">{% for m in mappings %}<option value="{{ m.id }}:{{ m.sequence }}">#{{ m.id }} · {{ ids[m.dependency_id].qualified_name }} → {{ ids[m.dependent_id].qualified_name if m.dependent_id else names[m.invariant_id,m.version] }} · {{ m.status }}</option>{% endfor %}</select></label>
+<label>Decision<select name="status" required><option value="">Choose a decision</option><option value="confirmed">Confirm</option><option value="rejected">Reject</option></select></label>
+<label>Reviewer<input name="actor" required maxlength="160"></label><label>Reason<input name="rationale" required maxlength="4000"></label>
+<button class="btn">Save decision</button><output aria-live="polite"></output></form></details>{% endif %}

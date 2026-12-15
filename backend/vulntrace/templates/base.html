@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en" data-type="software" data-radius="sharp" data-buttons="solid">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="page-type" content="software"><meta name="site-kind" content="software">
+  <meta name="theme-color" content="#dfdedb"><meta name="description" content="Inspect Python snapshots, trace reviewed requirements and read the evidence for each test result.">
+  <title>{{ title }} · VulnTrace</title>
+  <link rel="icon" href="/static/mark.svg"><link rel="stylesheet" href="/static/workspace.css">
+  <link rel="stylesheet" href="/static/motion.css"><script defer src="/static/workspace.js"></script>
+  <meta property="og:title" content="{{ title }} · VulnTrace"><meta property="og:description" content="Repository assurance workspace">
+  <script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+  <script type="module" src="/static/motion.js"></script>
+  {% if view == 'home' %}<script type="module" src="/static/moments/moments.js"></script>{% endif %}
+</head>
+<body class="view-{{ view }}">
+<!-- Software workspace. Stone and blueprint; Host Grotesk / JetBrains Mono; split composition. -->
+<header class="nav"><a class="skip skip-link" href="#main">Skip to content</a><div class="wrap bar">
+  <a class="brand" href="/"><img src="/static/mark.svg" width="32" height="32" alt="">VulnTrace</a>
+  <nav aria-label="Workspace"><a href="/" {% if view in ['home','snapshot','scan','trace'] %}aria-current="page"{% endif %}>Snapshots</a><a href="/reports" {% if view in ['reports','report'] %}aria-current="page"{% endif %}>Reports</a><a href="/intake" {% if view=='intake' %}aria-current="page"{% endif %}>Import</a></nav>
+  <a class="api" href="/docs">API reference ↗</a>
+</div></header>
+<main id="main" {% if view!='home' %}class="wrap"{% endif %}>{% block content %}{% endblock %}</main>
+<footer class="closing"><div class="wrap"><span>VulnTrace / Local workspace</span><a href="/docs">API reference ↗</a></div></footer>
+</body></html>

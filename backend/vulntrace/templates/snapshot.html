@@ -1,0 +1,30 @@
+{% extends "base.html" %}{% block content %}
+<p class="crumb"><a href="/">Snapshots</a> / {{ snap.id }}</p>
+<div class="sectionhead intro"><div><p class="kicker"><i></i> Snapshot {{ snap.id }}</p><h1>{{ repo.path|basename }}</h1>
+<p class="meta">{{ 'ZIP capture' if origin else 'Git commit' }} · <code>{{ snap.git_commit }}</code></p></div>
+<a href="/api/snapshots/{{ snap.id }}/history" class="btn btn--secondary">Record history ↗</a></div>
+<nav class="tabs" aria-label="Snapshot sections"><a href="#graph">Graph</a><a href="#components">Components</a><a href="#investigation">Investigation</a><a href="#evidence">Evidence</a></nav>
+<section class="panel" id="graph"><div class="sectionhead"><h2>Dependency graph</h2><span class="meta">{{ mappings|length }} mappings</span></div>
+{% for m in mappings %}{% set dep=ids[m.dependency_id] %}<div class="edge"><a class="node" href="/inspect/{{ snap.id }}/trace/{{ dep.component_id }}"><small>{{ dep.kind }}</small>{{ dep.qualified_name }}</a>
+<a class="connector {{ m.status }}" href="/api/mappings/{{ m.id }}">{{ m.status }} →</a>
+<span class="node"><small>{{ 'Component' if m.dependent_id else 'Invariant' }}</small>{{ ids[m.dependent_id].qualified_name if m.dependent_id else names[m.invariant_id,m.version] ~ ' v' ~ m.version }}</span></div>
+{% else %}<div class="empty"><h3>No reviewed paths yet</h3><p>Define an invariant, then propose and review the components it depends on.</p></div>{% endfor %}
+<details><summary>Invariant definitions ({{ definitions|length }})</summary>{% for d in definitions %}<div class="record"><strong>{{ d.key }} v{{ d.version }} · {{ d.title }}</strong><p>{{ d.description }}</p><small>{{ d.category }}</small></div>{% else %}<p>No definitions recorded for this repository.</p>{% endfor %}</details>
+{% include 'mapping_forms.html' %}</section>
+<section class="panel" id="components"><div class="sectionhead"><h2>Source components</h2><span class="meta">{{ total }} matched</span></div>
+<form method="get" action="#components" class="search"><label for="q">Path or symbol</label><input id="q" name="q" value="{{ q }}" type="search"><button class="btn">Find components</button></form>
+{% for e in components %}<a class="entry" href="/inspect/{{ snap.id }}/trace/{{ e.component_id }}"><strong>{{ e.qualified_name }}</strong><code>{{ e.path }}:{{ e.line_start }}</code><small>#{{ e.component_id }} · {{ e.kind }} →</small></a>
+{% else %}<p>No matching indexed components.</p>{% endfor %}
+<div class="pager">{% if page>1 %}<a href="?{{ query({'q':q,'page':page-1}) }}#components">Previous page</a>{% endif %}{% if page*50<total %}<a href="?{{ query({'q':q,'page':page+1}) }}#components">Next page</a>{% endif %}</div></section>
+<section class="panel" id="investigation"><div class="sectionhead"><h2>Static investigations</h2>
+<form data-action="/api/snapshots/{{ snap.id }}/scans" data-next="/scans/"><button class="btn">Run static scan</button><output aria-live="polite"></output></form></div>
+{% for s in scans %}<a class="entry" href="/scans/{{ s.id }}"><b>Scan {{ s.id }}</b><span>Ruff {{ s.version }}</span><span>Read findings →</span></a>{% else %}<p>No scan recorded. Scan the stored Python files for findings with source citations.</p>{% endfor %}</section>
+<section class="panel" id="evidence"><h2>Verification evidence</h2><p>Run reviewed tests from the CLI. Use the runner environment digest to assess which results apply.</p>
+<pre>uv run vulntrace verify {{ snap.id }}</pre>
+{% for r in runs %}<a class="entry" href="/api/verification-runs/{{ r.id }}"><b>Verification run</b><code>{{ r.id }}</code><span>Read record →</span></a>{% endfor %}
+<details><summary>Assess this target</summary><form data-assess="{{ snap.id }}" class="formpanel">
+<label for="base">Base snapshot</label><select id="base" name="base">{% for b in bases %}<option value="{{ b.id }}" {% if b.id==snap.id %}selected{% endif %}>{{ b.id }} · {{ b.git_commit[:12] }}</option>{% endfor %}</select>
+<label for="env">Environment digest</label><input id="env" name="env" required pattern="[a-f0-9]{64}" value="{{ runs[0].env or '' if runs else '' }}">
+<button class="btn">Save assessment</button><output aria-live="polite"></output></form></details>
+{% for a in assessments %}<div class="entry"><a href="/api/assessments/{{ a.id }}">Assessment {{ a.id }}</a><form data-action="/api/assessments/{{ a.id }}/reports" data-next="/reports/"><button class="btn">Publish report</button><output aria-live="polite"></output></form></div>{% endfor %}</section>
+{% endblock %}

@@ -1,0 +1,237 @@
+import asyncio
+from io import BytesIO
+import os
+from pathlib import Path
+import stat
+import socket
+import subprocess
+import sys
+import time
+from urllib.request import urlopen
+from zipfile import ZipFile, ZipInfo
+
+from fastapi.testclient import TestClient
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+import pytest
+
+from vulntrace import archive
+from vulntrace.api import create_app
+from vulntrace.verification import verify
+
+
+def zipped(files):
+    stream = BytesIO()
+    with ZipFile(stream, "w") as z:
+        for name, contents in files:
+            z.writestr(name, contents)
+    return stream.getvalue()
+
+
+@pytest.mark.parametrize("entries", [[("../outside", "")], [(".git/config", "")],
+                                    [("a", ""), ("a/b", "")], [("A/x", ""), ("a/y", "")],
+                                    [("C:\\test", "")], [("large", b"x" * (8*1024*1024+1))]])
+def test_reject_unsafe_zip(entries):
+    with pytest.raises(ValueError):
+        archive.members(zipped(entries))
+
+
+def test_zip_special_files():
+    link = ZipInfo("linked")
+    link.external_attr = (stat.S_IFLNK | 0o777) << 16
+    with pytest.raises(ValueError, match="member type"):
+        archive.members(zipped([(link, "/somewhere")]))
+
+
+def capture(pg, tmp_path, monkeypatch, files):
+    monkeypatch.setenv("VULNTRACE_ARCHIVE_DIR", str(tmp_path / "managed"))
+    p = tmp_path / "app.zip"
+    p.write_bytes(zipped(files))
+    return archive.import_zip(pg, p, "service")
+
+
+def test_scan_and_read_only_model_protocol(pg, tmp_path, monkeypatch):
+    files = [("src/order.py", "def order():\n    return missing_total\n"), ("broken.py", "def !")]
+    sid = capture(pg, tmp_path, monkeypatch, files)["snapshot_id"]
+    assert capture(pg, tmp_path, monkeypatch, reversed(files))["snapshot_id"] == sid
+    with TestClient(create_app(pg), base_url="http://localhost") as c:
+        resp = c.post(f"/api/snapshots/{sid}/scans")
+        assert resp.is_success, resp.text
+        scan = resp.json()
+        assert c.post(f"/api/snapshots/{sid}/scans").json()["id"] == scan["id"]
+        finding = next(f for f in scan["report"]["findings"] if f["rule"] == "F821")
+        assert c.get(finding["citation"]).json()["sha256"] == finding["sha256"]
+        assert any(f["path"] == "broken.py" for f in scan["report"]["findings"])
+        assert c.get(f"/api/snapshots/{sid}/source", params={"path": "../../etc/passwd","line": 1}).status_code == 404
+
+    async def exchange():
+        params = StdioServerParameters(command=str(Path(sys.executable).with_name("vulntrace-mcp")),
+                                       env={"VULNTRACE_DATABASE_URL": os.environ["VULNTRACE_DATABASE_URL"]})
+        async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as session:
+            await session.initialize()
+            tools = (await session.list_tools()).tools
+            assert len(tools) >= 5 and all(t.annotations.readOnlyHint for t in tools)
+            matches = await session.call_tool("find_components", {"snapshot_id":sid, "name":"order"})
+            assert not matches.isError and "src/order.py" in matches.content[0].text
+            catalog = await session.call_tool("list_snapshots", {})
+            assert not catalog.isError and "git_commit" in catalog.content[0].text
+            result = await session.call_tool("scan_findings", {"snapshot_id": sid, "scan_id": scan["id"]})
+            assert not result.isError and "F821" in result.content[0].text
+            result = await session.call_tool("source_excerpt", {"snapshot_id": sid, "path": "src/order.py","line": 2})
+            assert not result.isError and "return missing_total" in result.content[0].text
+            invalid = await session.call_tool("scan_findings", {"snapshot_id": sid+1, "scan_id": scan["id"]})
+            assert invalid.isError
+    asyncio.run(exchange())
+
+
+def test_offline_requests_advisory(pg, tmp_path, monkeypatch):
+    def metadata(version, title="requests"):
+        return f'__title__ = "{title}"\n__version__ = "{version}"\n'
+
+    affected = "vendor/requests/__version__.py"
+    sid = capture(pg, tmp_path, monkeypatch, [
+        (affected, metadata("2.9.0")),
+        ("src/requests/__version__.py", metadata("2.32.0")),
+        ("later/requests/__version__.py", metadata("2.100.0")),
+        ("other/__version__.py", metadata("2.31.0")),
+        ("unrelated/requests/__version__.py", metadata("2.31.0", title="different")),
+        ("unknown/requests/__version__.py", metadata("development")),
+    ])["snapshot_id"]
+    with TestClient(create_app(pg), base_url="http://localhost") as client:
+        scan = client.post(f"/api/snapshots/{sid}/scans").json()
+        finding, = scan["report"]["findings"]
+        assert (finding["path"], finding["line"], finding["rule"]) == (affected, 2, "CVE-2024-35195")
+        assert finding["kind"] == "advisory_version_match"
+        assert client.get(finding["citation"]).json()["sha256"] == finding["sha256"]
+        assert client.post(f"/api/snapshots/{sid}/scans").json()["id"] == scan["id"]
+
+
+@pytest.mark.skipif(os.getenv("VULNTRACE_TEST_RUNNER") != "1", reason="Requires the local Docker runner")
+def test_archive_to_cited_report(pg, tmp_path, monkeypatch):
+    code = "def owner(a,b): return a == b\ndef active(user): return bool(user)\n"
+    tests = ("from controls import owner, active\n"
+             "def test_owner(): assert not owner(1,2)\n"
+             "def test_active(): assert not active('')\n")
+    def snapshot(body):
+        return capture(pg, tmp_path, monkeypatch, [("controls.py", body), ("test_ops.py", tests)])["snapshot_id"]
+    base = snapshot(code)
+    target = snapshot(code.replace("a == b", "True") + "def balance(): return absent\n")
+    with TestClient(create_app(pg), base_url="http://localhost") as c:
+        def post(path, **body):
+            r = c.post("/api/"+path, json=body)
+            assert r.is_success, r.text
+            return r.json()
+        repo = c.get("/api/snapshots").json()[0]["repository_id"]
+        for name, category in [("owner","resource_ownership"), ("active","authentication")]:
+            iid = post(f"repositories/{repo}/invariants", key=name, category=category, title=name,
+                       description=name, actor="operator")["invariant_id"]
+            for sid in [base, target]:
+                for e in c.get(f"/api/snapshots/{sid}/components").json():
+                    if (e["kind"],e["qualified_name"]) not in {("function",name),("test_candidate","test_"+name)}:
+                        continue
+                    m = post(f"snapshots/{sid}/mappings", dependency_id=e["component_id"], invariant_id=iid,
+                             version=1, actor="operator", rationale="Fixture contract")
+                    post(f"mappings/{m['id']}/reviews", expected_sequence=0, status="confirmed",
+                         actor="reviewer", rationale="Reviewed")
+        baseline = verify(pg, base)
+        assert [v["outcome"] for v in baseline["report"]["checks"]] == ["passed","passed"]
+        result = verify(pg, target, base)
+        check, = result["report"]["checks"]
+        assert (check["node"], check["outcome"]) == ("test_ops.py::test_owner", "failed")
+        env = result["report"]["environment_digest"]
+        a = post(f"snapshots/{base}/assess/{target}", environment_digest=env)
+        before = post(f"assessments/{a['id']}/reports")
+        scan = post(f"snapshots/{target}/scans")
+        assert [f["rule"] for f in scan["report"]["findings"]] == ["F821"]
+        after = post(f"assessments/{a['id']}/reports")
+        assert after == post(f"assessments/{a['id']}/reports") and before["id"] != after["id"]
+        assert c.get(f"/api/reports/{before['id']}").json() == before
+        r = after["report"]
+        assert r["counts"] == {"failed":1, "verified":1}
+        assert {v["key"]: v["checks"][0]["basis"] for v in r["invariants"]} == {
+            "owner": "target_run", "active": "baseline_run"}
+        assert r["archive_inputs"] and r["static_scans"][0]["findings"] == 1
+        for v in [*r["static_scans"], *r["test_evidence"], *r["related_runs_at_publication"]]:
+            assert c.get(v["citation"]).status_code == 200
+        assert c.get(r["related_runs_at_publication"][0]["impact_citation"]).status_code == 200
+        assert c.get(f"/reports/{after['id']}").status_code == 200
+
+
+@pytest.mark.skipif(not os.getenv("VULNTRACE_TEST_BROWSER"), reason="Set VULNTRACE_TEST_BROWSER to Chromium/Edge")
+def test_browser_intake_review_scan_and_report(pg, tmp_path, monkeypatch):
+    from playwright.sync_api import sync_playwright
+
+    monkeypatch.setenv("VULNTRACE_ARCHIVE_DIR", str(tmp_path / "managed"))
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    url = f"http://127.0.0.1:{port}"
+    proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "vulntrace.api:app", "--port", str(port)],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(100):
+            try:
+                with urlopen(url, timeout=1):
+                    break
+            except OSError:
+                if proc.poll() is not None:
+                    raise RuntimeError("Test API exited before startup")
+                time.sleep(.05)
+        with sync_playwright() as p:
+            browser = p.chromium.launch(executable_path=os.environ["VULNTRACE_TEST_BROWSER"])
+            page = browser.new_page(viewport={"width":390,"height":844}, reduced_motion="reduce")
+            page.set_default_timeout(5000)
+            errors = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.goto(url + "/intake")
+            page.get_by_label("Collection name").fill("browser-fixture")
+            page.get_by_label("Repository files").set_input_files({
+                "name":"source.zip","mimeType":"application/zip","buffer": zipped([
+                    ("ledger.py", "def balance(): return missing_total\n")])})
+            page.get_by_role("button", name="Import snapshot").click()
+            page.wait_for_url("**/inspect/*")
+            snapshot_url = page.url
+            page.get_by_text("Define an invariant", exact=True).click()
+            form = page.locator("[data-json]").first
+            for name, value in [("Key","owner"),("Title","Owner check"),("Requirement","Owner must match"),("Author","operator")]:
+                form.get_by_label(name, exact=True).fill(value)
+            form.get_by_role("button").click()
+            page.wait_for_selector("summary:text('Invariant definitions (1)')")
+            page.get_by_text("Propose a mapping", exact=True).click()
+            form = page.locator("form[data-json]").last
+            form.get_by_label("Dependency component ID", exact=True).fill("1")
+            form.get_by_label("Dependent", exact=True).select_option(label="owner v1")
+            form.get_by_label("Author").fill("operator")
+            form.get_by_label("Reason").fill("Review this function")
+            form.get_by_role("button").click()
+            page.get_by_text("Review a mapping", exact=True).click()
+            form = page.locator("form[data-review]")
+            form.get_by_label("Decision").select_option("confirmed")
+            form.get_by_label("Reviewer").fill("reviewer")
+            form.get_by_label("Reason").fill("Checked function")
+            form.get_by_role("button").click()
+            page.locator(".edge .confirmed").wait_for()
+            page.locator(".edge .node").first.click()
+            page.get_by_role("heading",name="owner v1").wait_for()
+            page.goto(snapshot_url)
+            page.get_by_role("button", name="Run static scan").click()
+            page.get_by_role("link", name="ledger.py:1:").click()
+            page.locator("pre.source .selected").wait_for()
+            assert "missing_total" in page.locator("pre.source").inner_text()
+            page.goto(snapshot_url)
+            page.get_by_text("Assess this target", exact=True).click()
+            page.get_by_label("Environment digest").fill("a"*64)
+            page.get_by_role("button", name="Save assessment").click()
+            page.get_by_role("button", name="Publish report").click()
+            page.get_by_text("unverified", exact=True).wait_for()
+            assert page.get_by_role("link", name="Download JSON").count() == 1
+            for width in (320,390,768,1024,1440):
+                page.set_viewport_size({"width":width,"height":900})
+                for path in ["/", "/intake", "/reports", "/reports/1", "/inspect/1", "/scans/1"]:
+                    page.goto(url+path)
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (path,width)
+            assert not errors
+            browser.close()
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
