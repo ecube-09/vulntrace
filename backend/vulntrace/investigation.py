@@ -82,7 +82,8 @@ def scan(c: Connection, sid: int) -> dict:
     snap = graph.snapshot(c, sid)
     files = graph.rows(c, """SELECT path,sha256,content FROM source_files LEFT JOIN source_blobs
                           USING(sha256) WHERE snapshot_id=:s ORDER BY path""", s=sid)
-    names, skipped, findings = {}, [], []
+    names, skipped = {}, []
+    observations = []
     with TemporaryDirectory(prefix="vt-scan-") as temp:
         folder = Path(temp)
         for i, f in enumerate(files):
@@ -99,23 +100,34 @@ def scan(c: Connection, sid: int) -> dict:
             names[name] = f
             advisory = advisories.match(f["path"], body)
             if advisory:
-                findings.append({**advisory, "path": f["path"], "sha256": f["sha256"],
-                                 "citation": source_url(sid, f["path"], advisory["line"])})
+                finding = {**advisory, "path": f["path"], "sha256": f["sha256"],
+                           "citation": source_url(sid, f["path"], advisory["line"])}
+                observations.append((finding, {}))
         for d in diagnostics(folder) if names else []:
             f = names[Path(d["filename"]).name]
             line = d["location"]["row"]
-            findings.append({"rule": d["code"], "message": d["message"], "path": f["path"],
-                             "sha256": f["sha256"], "line": line, "column": d["location"]["column"],
-                             "citation": source_url(sid, f["path"], line)})
-    findings.sort(key=lambda f: (f["path"], f["line"], f["column"], f["rule"]))
+            finding = {"rule": d["code"], "message": d["message"], "path": f["path"],
+                       "sha256": f["sha256"], "line": line, "column": d["location"]["column"],
+                       "citation": source_url(sid, f["path"], line)}
+            end = d.get("end_location") or {}
+            observations.append((finding, {"severity": d.get("severity"), "line_end": end.get("row"),
+                                           "column_end": end.get("column"), "raw_format": "ruff-json-lines",
+                                           "raw": {**d, "filename": f["path"]}}))
+    observations.sort(key=lambda pair: (pair[0]["path"], pair[0]["line"], pair[0]["column"], pair[0]["rule"]))
     report = {"scanner": "ruff", "version": version("ruff"), "profile": "python-review-v2",
               "advisories": [advisories.REQUESTS_TLS],
               "rules": RULES.split(","), "git_commit": snap["git_commit"], "scanned_files": len(names),
-              "skipped_files": skipped, "findings": findings}
+              "skipped_files": skipped, "findings": [finding for finding, _ in observations]}
     params = {"s": sid, "d": impact.digest(report), "r": json.dumps(report)}
-    c.execute(text("""INSERT INTO scans(snapshot_id,digest,report) VALUES(:s,:d,CAST(:r AS jsonb))
-                   ON CONFLICT DO NOTHING"""), params)
-    return graph.one(c, "SELECT * FROM scans WHERE snapshot_id=:s AND digest=:d", **params)
+    inserted = graph.rows(c, """INSERT INTO scans(snapshot_id,digest,report) VALUES(:s,:d,CAST(:r AS jsonb))
+                            ON CONFLICT DO NOTHING RETURNING *""", **params)
+    saved = inserted[0] if inserted else graph.one(c, "SELECT * FROM scans WHERE snapshot_id=:s AND digest=:d", **params)
+    if observations:
+        # The guard also fills in a scan saved by an older writer during an upgrade.
+        c.execute(text("""SELECT vt_publish_scan_findings(:scan, CAST(:details AS jsonb))
+            WHERE NOT EXISTS (SELECT 1 FROM candidate_findings WHERE scan_id=:scan)"""),
+            {"scan": saved["id"], "details": json.dumps([detail for _, detail in observations])})
+    return saved
 
 
 def publish_report(c: Connection, aid: int) -> dict:

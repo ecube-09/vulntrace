@@ -63,7 +63,7 @@ Filtering still downloads the snapshot inventory; large-repo load has not been b
 
 ### Running the extended workspace
 
-Apply `uv run --locked alembic upgrade head` (`0009_web_runs`). For web verification,
+Apply `uv run --locked alembic upgrade head`. For web verification,
 build the trusted image with `docker build -t vulntrace-pytest:m5 runner`, then start
 `VULNTRACE_WEB_VERIFY=1 uv run --locked uvicorn vulntrace.api:app --host 127.0.0.1`.
 Open a saved comparison, expand **Run verification**, confirm, and follow the recorded

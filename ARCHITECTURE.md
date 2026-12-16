@@ -210,3 +210,26 @@ The existing inspector, intake and published report views remain server-rendered
 same review/scan/assessment APIs as other clients; it does not connect to Docker. The graph view
 distinguishes pending/rejected edges from confirmed paths. Typed evidence, including baseline
 reuse, remains visible in published reports.
+
+## Candidate findings and reviews (`0010_candidate_findings`, `0011_backfill_candidates`)
+
+Candidate IDs are stable within a saved scan. The ordered candidate records pin the scan,
+snapshot, analyzer, rule and source digest. The fingerprint covers the analyzer, rule, file,
+source digest, start position and message. Reviews belong to a single candidate ID.
+Positions are 1-based. End positions and analyzer-reported severity are nullable. The snapshot's
+source citation is derived from its stored path and start line.
+
+New Ruff candidates retain the diagnostic JSON with the temporary filename replaced by the
+repository path. Historical candidates retain the finding as stored in the original scan,
+including only the detail available at the time. `alembic upgrade head` backfills candidates
+while preserving existing scan IDs, payloads and digests. Stop scan writers during the upgrade
+and restart on the new version. A downgrade through `0010` drops candidate and review history.
+
+- `GET /api/scans/{scan_id}/findings` lists candidates in scan order. Pass `next_after_ordinal`
+  back as `after_ordinal` to continue. The optional `limit` is capped at 100.
+- `GET /api/findings/{finding_id}` returns the candidate, its scanner record and ordered reviews.
+  Pass `next_after_sequence` back as `after_sequence` to continue through the review history.
+- `POST /api/findings/{finding_id}/reviews` records a human decision with `status`, `actor`,
+  `rationale` and `expected_sequence`. Candidates start at `pending` with sequence `0`.
+  Review decisions are `confirmed`, `rejected` or `unresolved`. Stale and redundant changes
+  return HTTP 409. Finding reviews and assurance assessments have independent lifecycles.
