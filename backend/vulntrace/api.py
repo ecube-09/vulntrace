@@ -14,7 +14,9 @@ from sqlalchemy.exc import OperationalError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.concurrency import run_in_threadpool
 
-from . import annotations, archive, evidence, graph, impact, inspector, investigation, revision_diff, structure, workspace
+from . import (
+    annotations, archive, evidence, findings, graph, impact, inspector, investigation, revision_diff, structure, workspace,
+)
 from .store import database, import_commit
 from .repository import IndexErrorDetail, commit_summary
 from .web_verification import router as runner_router
@@ -261,6 +263,19 @@ def create_app(engine: Engine | None = None) -> FastAPI:
     @app.get("/api/scans/{scan_id}")
     def scan_record(scan_id: graph.ID, c: DB):
         return graph.one(c, "SELECT * FROM scans WHERE id=:id", id=scan_id)
+
+    @app.get("/api/scans/{scan_id}/findings")
+    def scan_findings(scan_id: graph.ID, c: DB, after_ordinal: findings.Cursor = 0,
+                      limit: Annotated[int, Query(ge=1, le=100)] = 50):
+        return findings.list_for_scan(c, scan_id, after_ordinal, limit)
+
+    @app.get("/api/findings/{finding_id}")
+    def finding_record(finding_id: graph.ID, c: DB, after_sequence: findings.Cursor = 0):
+        return findings.read(c, finding_id, after_sequence)
+
+    @app.post("/api/findings/{finding_id}/reviews", status_code=201)
+    def review_finding(finding_id: graph.ID, data: findings.Decision, c: DB):
+        return findings.review(c, finding_id, data)
 
     @app.post("/api/assessments/{aid}/reports")
     def publish(aid: graph.ID, c: WriteDB):

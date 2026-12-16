@@ -1,4 +1,5 @@
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 import os
 from pathlib import Path
@@ -6,6 +7,7 @@ import stat
 import socket
 import subprocess
 import sys
+from threading import Barrier
 import time
 from uuid import uuid4
 from urllib.request import urlopen
@@ -16,6 +18,7 @@ from fastapi.testclient import TestClient
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 import pytest
+from sqlalchemy.exc import DBAPIError
 
 from vulntrace import archive
 from vulntrace.api import create_app
@@ -106,6 +109,123 @@ def test_offline_requests_advisory(pg, tmp_path, monkeypatch):
         assert finding["kind"] == "advisory_version_match"
         assert client.get(finding["citation"]).json()["sha256"] == finding["sha256"]
         assert client.post(f"/api/snapshots/{sid}/scans").json()["id"] == scan["id"]
+        candidate, = client.get(f"/api/scans/{scan['id']}/findings").json()["findings"]
+        assert candidate["analyzer"] == "vulntrace-advisory"
+        assert candidate["kind"] == "advisory_version_match"
+        assert candidate["severity"] is None
+
+
+def test_scan_candidates_preserve_source_and_are_idempotent(pg, tmp_path, monkeypatch):
+    sid = capture(pg, tmp_path, monkeypatch, [("code.py", "first = missing\nsecond = absent\n")])["snapshot_id"]
+    with TestClient(create_app(pg), base_url="http://localhost") as client:
+        scan_url = f"/api/snapshots/{sid}/scans"
+        saved = client.post(scan_url).json()
+        listing = f"/api/scans/{saved['id']}/findings"
+        page = client.get(listing, params={"limit": 1})
+        assert page.status_code == 200, page.text
+        first, = page.json()["findings"]
+        cursor = page.json()["next_after_ordinal"]
+        assert cursor == first["ordinal"] == 1
+        second_page = client.get(listing, params={"after_ordinal": cursor, "limit": 1}).json()
+        assert second_page["findings"][0]["line_start"] == 2
+        assert second_page["next_after_ordinal"] is None
+        assert client.get(listing, params={"limit": 101}).status_code == 422
+        assert client.get("/api/scans/999999/findings").status_code == 404
+
+        detail = client.get(f"/api/findings/{first['id']}").json()
+        candidate = detail["finding"]
+        assert candidate["snapshot_id"] == sid
+        assert candidate["git_commit"] == saved["report"]["git_commit"]
+        assert candidate["analyzer"] == "ruff" and candidate["rule_id"] == "F821"
+        assert candidate["analyzer_version"] == saved["report"]["version"]
+        assert (candidate["line_start"], candidate["column_start"], candidate["column_end"]) == (1, 9, 16)
+        assert candidate["raw"]["code"] == "F821" and candidate["raw"]["filename"] == "code.py"
+        assert candidate["raw"]["severity"] == candidate["severity"]
+        assert candidate["raw_format"] == "ruff-json-lines"
+        assert client.get(candidate["source_citation"]).json()["sha256"] == candidate["source_sha256"]
+        assert len(candidate["fingerprint"]) == 64
+        assert (candidate["status"], candidate["sequence"], detail["reviews"]) == ("pending", 0, [])
+        assert client.post(scan_url).json() == saved
+        assert client.get(listing, params={"limit": 1}).json() == page.json()
+
+        clean = capture(pg, tmp_path, monkeypatch, [("code.py", "value = 1\n")])["snapshot_id"]
+        clean_scan = client.post(f"/api/snapshots/{clean}/scans").json()
+        assert client.get(f"/api/scans/{clean_scan['id']}/findings").json()["findings"] == []
+
+
+def test_candidate_review_decisions_are_explicit_and_append_only(pg, tmp_path, monkeypatch):
+    sid = capture(pg, tmp_path, monkeypatch, [("code.py", "value = missing\n")])["snapshot_id"]
+    with TestClient(create_app(pg), base_url="http://localhost") as client:
+        scan = client.post(f"/api/snapshots/{sid}/scans").json()
+        candidate, = client.get(f"/api/scans/{scan['id']}/findings").json()["findings"]
+        path = f"/api/findings/{candidate['id']}"
+        decision = {"expected_sequence": 0, "status": "confirmed", "actor": "reviewer", "rationale": "Checked source"}
+        assert client.post(path + "/reviews", json={**decision, "status": "pending"}).status_code == 422
+        assert client.post(path + "/reviews", json={**decision, "rationale": "  "}).status_code == 422
+        assert client.get("/api/findings/999999").status_code == 404
+        assert client.post("/api/findings/999999/reviews", json=decision).status_code == 404
+        for sequence, status in enumerate(("confirmed", "unresolved", "rejected"), 1):
+            body = {**decision, "expected_sequence": sequence - 1, "status": status}
+            response = client.post(path + "/reviews", json=body)
+            assert response.status_code == 201, response.text
+            assert response.json()["sequence"] == sequence
+            assert client.post(path + "/reviews", json=body).status_code == 409
+            assert client.post(path + "/reviews", json={**body, "expected_sequence": sequence}).status_code == 409
+        detail = client.get(path).json()
+        assert detail["finding"]["status"] == "rejected"
+        assert [(r["sequence"], r["status"], r["actor"]) for r in detail["reviews"]] == [
+            (1, "confirmed", "reviewer"), (2, "unresolved", "reviewer"), (3, "rejected", "reviewer")
+        ]
+        assert [r["sequence"] for r in client.get(path, params={"after_sequence": 2}).json()["reviews"]] == [3]
+        assert client.get(f"/api/scans/{scan['id']}").json() == scan
+
+        start = Barrier(2)
+
+        def submit(status):
+            start.wait(timeout=5)
+            return client.post(path + "/reviews", json={**decision, "expected_sequence": 3, "status": status})
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            responses = list(pool.map(submit, ("confirmed", "unresolved")))
+        assert sorted(r.status_code for r in responses) == [201, 409]
+        latest = client.get(path, params={"after_sequence": 3}).json()
+        assert latest["finding"]["sequence"] == 4
+        assert [r["status"] for r in latest["reviews"]] == [latest["finding"]["status"]]
+
+    for sql in ("UPDATE candidate_findings SET message='edited'",
+                "DELETE FROM candidate_findings",
+                "UPDATE candidate_reviews SET rationale='edited'",
+                "DELETE FROM candidate_reviews"):
+        with pytest.raises(DBAPIError, match="immutable"), pg.begin() as connection:
+            connection.exec_driver_sql(sql)
+
+
+@pytest.mark.parametrize("pg", ["0009_web_runs"], indirect=True)
+def test_candidate_migration_preserves_historical_scans(pg, tmp_path, monkeypatch):
+    sid = capture(pg, tmp_path, monkeypatch, [("legacy.py", "value = missing\n")])["snapshot_id"]
+    with pg.begin() as connection:
+        record = connection.exec_driver_sql("""INSERT INTO scans(snapshot_id,digest,report)
+            SELECT s.id, 'original-digest', jsonb_build_object('scanner','ruff','version','legacy',
+              'git_commit',s.git_commit,'findings',jsonb_build_array(jsonb_build_object(
+                'rule','F821','message','Undefined name','path',f.path,'line',1,'column',9,
+                'sha256',f.sha256,'citation','/legacy-citation')))
+            FROM snapshots s JOIN source_files f ON f.snapshot_id=s.id WHERE s.id=%s
+            RETURNING id,digest,report""", (sid,)).mappings().one()
+    alembic = [sys.executable, "-m", "alembic"]
+    subprocess.run([*alembic, "upgrade", "head"], check=True)
+    with TestClient(create_app(pg), base_url="http://localhost") as client:
+        url = f"/api/scans/{record['id']}"
+        old = client.get(url).json()
+        assert (old["digest"], old["report"]) == (record["digest"], record["report"])
+        first, = client.get(url + "/findings").json()["findings"]
+        candidate = client.get(f"/api/findings/{first['id']}").json()["finding"]
+        assert candidate["raw_format"] == "scan-finding"
+        assert candidate["raw"] == record["report"]["findings"][0]
+        assert candidate["line_end"] is None and candidate["severity"] is None
+        assert client.get(candidate["source_citation"]).json()["sha256"] == candidate["source_sha256"]
+        subprocess.run([*alembic, "downgrade", "0010_candidate_findings"], check=True)
+        subprocess.run([*alembic, "upgrade", "head"], check=True)
+        assert client.get(url + "/findings").json()["findings"] == [first]
 
 
 @pytest.mark.skipif(os.getenv("VULNTRACE_TEST_RUNNER") != "1", reason="Requires the local Docker runner")
